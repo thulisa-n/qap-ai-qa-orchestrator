@@ -132,13 +132,13 @@ def test_fileitem_accepts_safe_playwright_spec_path():
 
 def test_llm_prompt_redacts_sensitive_markers():
     prompt = build_tests_prompt(
-        "Contact me at user@example.com and use API_KEY=REDACTED_GOOGLE_API_KEY",
-        "Token: REDACTED_ATLASSIAN_TOKEN",
+        "Contact me at user@example.com and use API_KEY=GEMINI_TEST_KEY_ABC123",
+        "Token: ATLASSIAN_TEST_TOKEN_ABC123",
     )
     assert "[REDACTED_EMAIL]" in prompt
     assert "[REDACTED_SECRET]" in prompt
-    assert "REDACTED_GOOGLE_API_KEY" not in prompt
-    assert "REDACTED_ATLASSIAN_TOKEN" not in prompt
+    assert "GEMINI_TEST_KEY_ABC123" not in prompt
+    assert "ATLASSIAN_TEST_TOKEN_ABC123" not in prompt
 
 
 def test_external_text_sanitizer_redacts_secret_assignments():
