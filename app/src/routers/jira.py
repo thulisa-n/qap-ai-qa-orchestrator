@@ -48,10 +48,14 @@ from app.src.services.jira_service import (
     jira_link_issues,
 )
 from app.src.services.llm_service import (
+    LlmCapExceeded,
+    begin_job_llm_budget,
     build_automation_decision_prompt,
     build_playwright_prompt,
     build_tests_prompt,
     call_llm,
+    current_job_llm_budget,
+    end_job_llm_budget,
 )
 from app.src.security import require_api_key
 
@@ -411,6 +415,14 @@ def _run_generation_and_gates(
 
 
 def _run_full_qa_flow(payload: FullQAFlowRequest) -> dict:
+    token = begin_job_llm_budget()
+    try:
+        return _run_full_qa_flow_with_budget(payload)
+    finally:
+        end_job_llm_budget(token)
+
+
+def _run_full_qa_flow_with_budget(payload: FullQAFlowRequest) -> dict:
     pass_one = _run_generation_and_gates(
         payload,
         attempt_number=1,
@@ -453,7 +465,6 @@ def _run_full_qa_flow(payload: FullQAFlowRequest) -> dict:
         and not validator_decision.isValid
         and remediation_decision.action == "heal"
     ):
-        retry_count += 1
         retry_reason = "validator_needs_fix"
         previous_score = critic_decision.overallScore
         next_attempt_number = attempt_number + 1
@@ -470,14 +481,21 @@ def _run_full_qa_flow(payload: FullQAFlowRequest) -> dict:
             "promptEnhancements": fix_plan.prompt_enhancements,
             "constraints": fix_plan.constraints,
         }
+        try:
+            retried_pass = _run_generation_and_gates(
+                payload,
+                context_override=heal_context,
+                attempt_number=next_attempt_number,
+                max_heal_attempts=MAX_HEAL_ATTEMPTS,
+            )
+        except LlmCapExceeded as exc:
+            budget = current_job_llm_budget()
+            if budget is not None:
+                budget.stop_reason = exc.reason
+            retry_reason = "llm_cap_reached"
+            break
+        retry_count += 1
         retry_fix_plans.append(retry_fix_plan)
-
-        retried_pass = _run_generation_and_gates(
-            payload,
-            context_override=heal_context,
-            attempt_number=next_attempt_number,
-            max_heal_attempts=MAX_HEAL_ATTEMPTS,
-        )
         tests = retried_pass["tests"]
         coverage_report = retried_pass["coverage_report"]
         playwright = retried_pass["playwright"]
@@ -634,6 +652,12 @@ def _run_full_qa_flow(payload: FullQAFlowRequest) -> dict:
             "retryFixPlan": retry_fix_plans[-1] if retry_fix_plans else None,
             "retryFixPlans": retry_fix_plans,
             "maxHealAttempts": MAX_HEAL_ATTEMPTS,
+            "stopReason": (
+                current_job_llm_budget().stop_reason if current_job_llm_budget() else None
+            ),
+            "llmUsage": (
+                current_job_llm_budget().summary() if current_job_llm_budget() else None
+            ),
         },
         "automationDecision": automation_decision.model_dump(),
         "criticDecision": critic_decision.model_dump(),
@@ -786,6 +810,8 @@ def jira_full_qa_flow(
 ) -> dict:
     try:
         return _run_full_qa_flow(payload)
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
