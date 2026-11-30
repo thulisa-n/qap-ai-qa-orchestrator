@@ -136,6 +136,7 @@ def test_llm_prompt_redacts_sensitive_markers():
         "Token: ATLASSIAN_TEST_TOKEN_ABC123",
     )
     assert "[REDACTED_EMAIL]" in prompt
+    assert "user@example.com" not in prompt
     assert "[REDACTED_SECRET]" in prompt
     assert "GEMINI_TEST_KEY_ABC123" not in prompt
     assert "ATLASSIAN_TEST_TOKEN_ABC123" not in prompt
