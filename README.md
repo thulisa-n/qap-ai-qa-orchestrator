@@ -177,6 +177,14 @@ QAP implements a "Trust but Verify" pattern with three safety layers:
 - Pytest
 - Bitbucket Pipelines + GitHub Actions
 
+## Agent harness and evaluation harness
+
+QAP is the agent harness. It is the runtime around Gemini: the sequential loop, the prompts, the Jira and Playwright actions, and the gates that stop the loop. `call_llm` in `app/src/services/llm_service.py` calls the raw `google-genai` SDK. One full QA pass generates scenarios, generates Playwright, scores them with the critic, checks the deterministic validator, and asks for an automation decision. If the validator fails, remediation may heal and run that pass again, up to three attempts (`MAX_HEAL_ATTEMPTS` in `app/src/routers/jira.py`), and the governance gate in `app/src/governance/engine.py` still has to allow automation. The trace for that run is `GET /jobs/{jobId}/trace`.
+
+Promptfoo and the `llm-evals` workflow are the evaluation harness wrapped around that agent. `evals/promptfooconfig.yaml` loads `evals/render_prompt.py`, which calls the same prompt builders the API sends (`render_scenario_prompt` and `render_playwright_prompt`). `.github/workflows/llm-evals.yml` runs that config when prompts, agents, or the workflow change, and it blocks on assertion failures when `GEMINI_API_KEY` is available. The agent harness wraps the model so QAP can act. The evaluation harness wraps those prompts so CI can score them. Details of the assertions are in [evals/README.md](evals/README.md).
+
+The two names are the distinction in Barbaste et al., *Harness Engineering* (arXiv:2609.00006, July 2026), Section 2.2, p. 4: an agent harness wraps a model, and an evaluation harness wraps an agent (or its prompts) to grade it.
+
 ## CI Security Checks
 - CI runs explicit security regression tests from `app/tests/test_security.py` on both GitHub Actions and Bitbucket Pipelines.
 - CI also runs security scans:
@@ -189,7 +197,7 @@ QAP implements a "Trust but Verify" pattern with three safety layers:
 - GitHub Actions uploads backend/playwright trace artifacts for transparent debugging in the Actions UI.
 
 ## Prompt evals
-Live Gemini prompts are graded in CI by Promptfoo (`evals/`). The job blocks on assertion failures when `GEMINI_API_KEY` is available. Fork pull requests skip the live calls and print why, because GitHub does not pass repository secrets to them. See [evals/README.md](evals/README.md).
+The evaluation harness above is Promptfoo (`evals/promptfooconfig.yaml`), run by `.github/workflows/llm-evals.yml`. The job blocks on assertion failures when `GEMINI_API_KEY` is available. Fork pull requests skip the live calls and print why, because GitHub does not pass repository secrets to them. See [evals/README.md](evals/README.md).
 
 ## GitHub Debug Transparency
 - Each GitHub Actions run publishes artifacts:
