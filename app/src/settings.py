@@ -6,6 +6,32 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
+def _positive_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a positive integer") from exc
+    if value < 1:
+        raise RuntimeError(f"{name} must be a positive integer")
+    return value
+
+
+def _positive_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a positive number") from exc
+    if value <= 0:
+        raise RuntimeError(f"{name} must be a positive number")
+    return value
+
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_PATH = BASE_DIR / ".env"
 load_dotenv(ENV_PATH)
@@ -15,6 +41,8 @@ load_dotenv(ENV_PATH)
 class Settings:
     gemini_api_key: str | None
     gemini_model: str
+    max_model_turns: int
+    max_estimated_cost_usd: float
     api_auth_token: str | None
     jira_base_url: str | None
     jira_email: str | None
@@ -34,6 +62,11 @@ def get_settings() -> Settings:
     return Settings(
         gemini_api_key=os.getenv("GEMINI_API_KEY"),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+        # One full QA pass calls Gemini four times (scenarios, Playwright, critic,
+        # automation decision). Three heal attempts is twelve calls. The turn cap
+        # sits on that ceiling; the heal cap in the QA flow still stops at three.
+        max_model_turns=_positive_int("QAP_MAX_MODEL_TURNS", 12),
+        max_estimated_cost_usd=_positive_float("QAP_MAX_ESTIMATED_COST_USD", 1.0),
         api_auth_token=os.getenv("API_AUTH_TOKEN"),
         jira_base_url=os.getenv("JIRA_BASE_URL"),
         jira_email=os.getenv("JIRA_EMAIL"),
