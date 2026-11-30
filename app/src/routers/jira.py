@@ -24,6 +24,7 @@ from app.src.schemas import (
     RemediationDecision,
     ValidatorDecision,
 )
+from app.src.services.credential_guard import guard_playwright_credentials
 from app.src.services.file_service import write_playwright_files
 from app.src.services.job_service import (
     cleanup_jobs,
@@ -350,7 +351,11 @@ def _run_generation_and_gates(
         payload.acceptanceCriteria, effective_context, payload.baseUrl
     )
     pw_text = call_llm(pw_prompt)
-    playwright = GeneratePlaywrightResponse.model_validate_json(pw_text)
+    playwright = guard_playwright_credentials(
+        GeneratePlaywrightResponse.model_validate_json(pw_text),
+        payload.acceptanceCriteria,
+        effective_context,
+    )
 
     critic_decision = run_artifact_critic(
         acceptance_criteria=payload.acceptanceCriteria,
@@ -670,7 +675,11 @@ def playwright_write_files_endpoint(
             payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
         text = call_llm(prompt)
-        pw = GeneratePlaywrightResponse.model_validate_json(text)
+        pw = guard_playwright_credentials(
+            GeneratePlaywrightResponse.model_validate_json(text),
+            payload.acceptanceCriteria,
+            payload.context,
+        )
         created = write_playwright_files(pw.files)
         return {
             "message": "Playwright tests written successfully",
@@ -697,7 +706,11 @@ def jira_create_automation_task_endpoint(
             payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
         pw_text = call_llm(pw_prompt)
-        pw = GeneratePlaywrightResponse.model_validate_json(pw_text)
+        pw = guard_playwright_credentials(
+            GeneratePlaywrightResponse.model_validate_json(pw_text),
+            payload.acceptanceCriteria,
+            payload.context,
+        )
 
         description_lines = []
         description_lines.append("AI Generated Test Scenarios")

@@ -34,7 +34,9 @@ def test_eval_renderer_matches_live_prompts():
     )
     assert playwright == build_playwright_prompt(acceptance_criteria, None, "https://example.test")
     assert "https://example.test" in playwright
-    assert "TEST_USER" in playwright
+    assert "process.env.TEST_USER" in playwright
+    assert "process.env.TEST_PASS" in playwright
+    assert "do not copy that value" in playwright
     assert "Never invent selectors" in playwright
 
 
