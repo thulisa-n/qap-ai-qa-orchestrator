@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.src.schemas import ArtifactCriticDecision, RemediationDecision, ValidatorDecision
+from app.src.services.llm_service import wrap_untrusted
 
 
 @dataclass
@@ -96,4 +97,4 @@ def build_regeneration_context(
         f"{constraints}\n"
     ).strip()
 
-    return regen_context, plan
+    return wrap_untrusted(regen_context, "healing_context"), plan

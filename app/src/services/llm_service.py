@@ -59,6 +59,79 @@ def _sanitize_untrusted_input(text: str | None) -> str:
     return redact_sensitive_text(text)
 
 
+# Delimiter tags used around untrusted text in the live prompts.
+# Spoofed copies of these tags inside the text are neutralised before wrapping.
+_UNTRUSTED_DELIMITER_TAGS = (
+    "acceptance_criteria",
+    "context",
+    "failure_report",
+    "jira_comment",
+    "healing_context",
+    "tests_json",
+    "playwright_json",
+    "source",
+)
+_UNTRUSTED_DELIMITER_RE = re.compile(
+    r"<\s*(/?)\s*(" + "|".join(_UNTRUSTED_DELIMITER_TAGS) + r")\s*>",
+    re.IGNORECASE,
+)
+_HEALING_CONTEXT_OPEN = "<healing_context>\n"
+_HEALING_CONTEXT_CLOSE = "\n</healing_context>"
+
+
+def neutralize_untrusted_delimiters(text: str) -> str:
+    """Replace spoofed delimiter tags so they cannot close or open a wrapper."""
+
+    def replace(match: re.Match[str]) -> str:
+        slash = "/" if match.group(1) else ""
+        name = match.group(2).lower()
+        return f"‹{slash}{name}›"
+
+    return _UNTRUSTED_DELIMITER_RE.sub(replace, text)
+
+
+def prepare_untrusted(text: str | None) -> str:
+    """Redact secrets and neutralise delimiter tags. Does not add a wrapper."""
+    return neutralize_untrusted_delimiters(_sanitize_untrusted_input(text))
+
+
+def wrap_untrusted(text: str | None, tag: str) -> str:
+    """Wrap untrusted text in the same delimiter tags used for acceptance criteria.
+
+    Closing or opening copies of a known delimiter inside ``text`` are rewritten
+    before the real wrapper is added, so the injected tag cannot end the block.
+    """
+    if tag not in _UNTRUSTED_DELIMITER_TAGS:
+        raise ValueError(f"Unknown untrusted delimiter tag: {tag}")
+    body = prepare_untrusted(text)
+    return f"<{tag}>\n{body}\n</{tag}>"
+
+
+def _is_wrapped_healing_context(text: str | None) -> bool:
+    return bool(
+        text
+        and text.startswith(_HEALING_CONTEXT_OPEN)
+        and text.endswith(_HEALING_CONTEXT_CLOSE)
+    )
+
+
+def prepare_prompt_context(context: str | None) -> str:
+    """Prepare context for a prompt that already has ``<context>`` tags.
+
+    A heal retry is wrapped in ``<healing_context>`` before it is placed inside
+    ``<context>``. A caller-supplied string that already looks wrapped is
+    unwrapped and wrapped again, so a forged outer tag cannot smuggle a real
+    closer past neutralisation.
+    """
+    if _is_wrapped_healing_context(context):
+        inner = context[len(_HEALING_CONTEXT_OPEN) : -len(_HEALING_CONTEXT_CLOSE)]
+        return wrap_untrusted(inner, "healing_context")
+    prepared = prepare_untrusted(context)
+    if "[HEAL_RETRY]" in prepared:
+        return f"<healing_context>\n{prepared}\n</healing_context>"
+    return prepared
+
+
 def call_llm(prompt: str) -> str:
     settings = get_settings()
     if not settings.gemini_api_key:
@@ -77,8 +150,8 @@ def render_scenario_prompt(acceptance_criteria: str, context: str | None) -> str
     """Scenario prompt text after redaction, without the keyword injection gate."""
     return _render_prompt(
         "scenario_generation.txt",
-        acceptance_criteria=_sanitize_untrusted_input(acceptance_criteria),
-        context=_sanitize_untrusted_input(context),
+        acceptance_criteria=prepare_untrusted(acceptance_criteria),
+        context=prepare_prompt_context(context),
     )
 
 
@@ -95,8 +168,8 @@ def render_playwright_prompt(
     """Playwright prompt text after redaction, without the keyword injection gate."""
     return _render_prompt(
         "playwright_generation.txt",
-        acceptance_criteria=_sanitize_untrusted_input(acceptance_criteria),
-        context=_sanitize_untrusted_input(context),
+        acceptance_criteria=prepare_untrusted(acceptance_criteria),
+        context=prepare_prompt_context(context),
         base_url=base_url or "use process.env.BASE_URL",
     )
 
@@ -118,9 +191,9 @@ def build_automation_decision_prompt(
     _validate_untrusted_input(acceptance_criteria, "acceptanceCriteria")
     if context:
         _validate_untrusted_input(context, "context")
-    safe_acceptance_criteria = _sanitize_untrusted_input(acceptance_criteria)
-    safe_context = _sanitize_untrusted_input(context)
-    safe_tests_json = _sanitize_untrusted_input(tests_json)
+    safe_acceptance_criteria = prepare_untrusted(acceptance_criteria)
+    safe_context = prepare_prompt_context(context)
+    safe_tests_json = prepare_untrusted(tests_json)
 
     return _render_prompt(
         "automation_decision.txt",
@@ -134,8 +207,8 @@ def build_qa_report_prompt(acceptance_criteria: str, context: str | None) -> str
     _validate_untrusted_input(acceptance_criteria, "acceptanceCriteria")
     if context:
         _validate_untrusted_input(context, "context")
-    safe_acceptance_criteria = _sanitize_untrusted_input(acceptance_criteria)
-    safe_context = _sanitize_untrusted_input(context)
+    safe_acceptance_criteria = prepare_untrusted(acceptance_criteria)
+    safe_context = prepare_prompt_context(context)
 
     return f"""
 You are a Senior QA Reporting Analyst.
@@ -207,10 +280,10 @@ def build_artifact_critic_prompt(
     _validate_untrusted_input(acceptance_criteria, "acceptanceCriteria")
     if context:
         _validate_untrusted_input(context, "context")
-    safe_acceptance_criteria = _sanitize_untrusted_input(acceptance_criteria)
-    safe_context = _sanitize_untrusted_input(context)
-    safe_tests_json = _sanitize_untrusted_input(tests_json)
-    safe_playwright_json = _sanitize_untrusted_input(playwright_json)
+    safe_acceptance_criteria = prepare_untrusted(acceptance_criteria)
+    safe_context = prepare_prompt_context(context)
+    safe_tests_json = prepare_untrusted(tests_json)
+    safe_playwright_json = prepare_untrusted(playwright_json)
 
     return _render_prompt(
         "artifact_critic.txt",
@@ -225,12 +298,21 @@ def build_feedback_analysis_prompt(
     failure_report: str,
     source: str,
     context: str | None,
+    jira_comment: str | None = None,
 ) -> str:
     _validate_untrusted_input(failure_report, "failureReport")
     if context:
         _validate_untrusted_input(context, "context")
-    safe_failure_report = _sanitize_untrusted_input(failure_report)
-    safe_context = _sanitize_untrusted_input(context)
+    if jira_comment and jira_comment.strip():
+        _validate_untrusted_input(jira_comment, "jiraComment")
+    wrapped_failure_report = wrap_untrusted(failure_report, "failure_report")
+    safe_source = prepare_untrusted(source)
+    safe_context = prepare_prompt_context(context)
+    jira_section = ""
+    if jira_comment and jira_comment.strip():
+        jira_section = (
+            "\n\nUntrusted Jira Comment:\n" + wrap_untrusted(jira_comment, "jira_comment")
+        )
 
     return f"""
 You are a Closed-Loop QA Feedback Agent.
@@ -244,19 +326,17 @@ Task:
 - Provide concrete follow-up actions and suggested regression test ideas.
 
 Untrusted Failure Report:
-<failure_report>
-{safe_failure_report}
-</failure_report>
+{wrapped_failure_report}
 
 Source:
 <source>
-{source}
+{safe_source}
 </source>
 
 Optional Untrusted Context:
 <context>
 {safe_context}
-</context>
+</context>{jira_section}
 
 Return JSON schema:
 {{

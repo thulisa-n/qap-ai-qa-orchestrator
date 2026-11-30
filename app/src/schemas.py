@@ -68,6 +68,11 @@ class AnalyzeFeedbackRequest(BaseModel):
     )
     issueKey: str | None = None
     commentOnJira: bool = False
+    jiraComment: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("jiraComment", "jira_comment"),
+        max_length=MAX_CONTEXT_CHARS,
+    )
 
 
 class JiraAutomationTaskRequest(BaseModel):
