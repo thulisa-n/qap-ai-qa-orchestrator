@@ -195,11 +195,21 @@ def default_transport(
         return GeminiCall(status=0, body={"error": {"message": "connection failed"}})
 
 
-def _success(model: str, body: dict, *, fallback_used: bool, attempts: int) -> dict:
+def _success(
+    model: str,
+    body: dict,
+    *,
+    fallback_used: bool,
+    attempts: int,
+    latency_ms: int,
+) -> dict:
     prompt_tokens, completion_tokens, total_tokens = _usage(body)
     cost = estimate_cost_usd(model, prompt_tokens, completion_tokens)
     result = {
         "output": _output_text(body) or "",
+        # Promptfoo 0.126 uses this instead of the wall clock around call_api,
+        # so backoff and failed attempts are not the latency assertion.
+        "latencyMs": latency_ms,
         "tokenUsage": {
             "prompt": prompt_tokens,
             "completion": completion_tokens,
@@ -265,20 +275,33 @@ def complete(
 
     last_retry_status: int | None = None
     last_was_timeout = False
-    for index in range(attempts):
-        if index:
-            sleep(backoff_seconds(index - 1, rng))
+
+    def invoke(model: str) -> tuple[GeminiCall, int]:
+        started = time.perf_counter()
         call = transport(
-            primary_model,
+            model,
             text,
             api_key,
             timeout_s,
             temperature,
             max_output_tokens,
         )
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return call, elapsed_ms
+
+    for index in range(attempts):
+        if index:
+            sleep(backoff_seconds(index - 1, rng))
+        call, latency_ms = invoke(primary_model)
         kind = _classify(call)
         if kind == "ok":
-            return _success(primary_model, call.body or {}, fallback_used=False, attempts=index + 1)
+            return _success(
+                primary_model,
+                call.body or {},
+                fallback_used=False,
+                attempts=index + 1,
+                latency_ms=latency_ms,
+            )
         if kind == "hard":
             status = _error_status(call.status or 0, call.body)
             return _failure(
@@ -308,14 +331,7 @@ def complete(
         and last_retry_status in RETRY_STATUSES
         and not last_was_timeout
     ):
-        call = transport(
-            fallback_model,
-            text,
-            api_key,
-            timeout_s,
-            temperature,
-            max_output_tokens,
-        )
+        call, latency_ms = invoke(fallback_model)
         kind = _classify(call)
         if kind == "ok":
             _record_fallback(
@@ -323,7 +339,11 @@ def complete(
                 f"after {primary_model} returned HTTP {last_retry_status}."
             )
             return _success(
-                fallback_model, call.body or {}, fallback_used=True, attempts=attempts + 1
+                fallback_model,
+                call.body or {},
+                fallback_used=True,
+                attempts=attempts + 1,
+                latency_ms=latency_ms,
             )
         status = _error_status(call.status or 0, call.body) if not call.timed_out else None
         detail = "timed out" if call.timed_out else f"HTTP {status}"

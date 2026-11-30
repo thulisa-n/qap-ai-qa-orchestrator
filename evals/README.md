@@ -18,7 +18,7 @@ Transient Gemini failures are retried inside the provider, up to 4 attempts, wit
 
 If 503 or 429 is still the result after those attempts, the provider calls `GEMINI_FALLBACK_MODEL` once. When that variable is unset, the fallback is `gemini-3.6-flash` (Gemini 3.6 Flash on the [Gemini models page](https://ai.google.dev/gemini-api/docs/models)). Set `GEMINI_FALLBACK_MODEL=none` to skip it. A timeout that exhausts the retries does not call the fallback. The job summary lists each time the fallback produced the graded text. Eval concurrency is 2.
 
-The login scenario still has a 20 second latency cap. Promptfoo times the whole provider call, including retry waits, so a recovery that needs the longer waits can still fail that cap.
+The login scenario still has a 20 second latency cap. The provider sets `latencyMs` to the successful Gemini call only. Promptfoo 0.126 uses that value instead of the wall clock around `call_api`, so backoff and failed attempts do not count. The cost estimate uses the same paid list price for `gemini-3.8-flash` and `gemini-3.6-flash` ($0.75 input and $3.75 output per million tokens through 31 December 2026).
 
 ```bash
 export GEMINI_API_KEY=your_key_here

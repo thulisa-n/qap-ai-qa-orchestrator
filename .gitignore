@@ -21,6 +21,7 @@ package-lock.json
 redteam-output.json
 redteam.yaml
 evals/.gemini-fallback.log
+evals/.eval-results.json
 .ai-inventory.md
 .ai-surface-baseline.json
 
