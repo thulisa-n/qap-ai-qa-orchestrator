@@ -37,7 +37,7 @@ def _scripted(calls: list[provider.GeminiCall]):
     return transport, seen
 
 
-def _run(calls, *, fallback="gemini-3.6-flash", rng=lambda: 0.0):
+def _run(calls, *, fallback="gemini-2.5-flash", rng=lambda: 0.0):
     transport, seen = _scripted(calls)
     sleeps: list[float] = []
     result = provider.complete(
@@ -50,6 +50,7 @@ def _run(calls, *, fallback="gemini-3.6-flash", rng=lambda: 0.0):
         transport=transport,
         sleep=sleeps.append,
         rng=rng,
+        model_interval_s=0,
     )
     return result, seen, sleeps
 
@@ -96,34 +97,71 @@ def test_429_retries_and_does_not_call_fallback_when_it_recovers():
 
 def test_timeout_retries_without_fallback():
     timeout = provider.GeminiCall(status=None, body=None, timed_out=True)
-    result, seen, sleeps = _run([timeout, timeout, timeout, timeout])
+    result, seen, sleeps = _run([timeout, timeout])
     assert "timed out" in result["error"]
     assert "No fallback call" in result["error"]
-    assert seen == ["gemini-3.8-flash"] * 4
-    assert len(sleeps) == 3
+    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash"]
+    assert len(sleeps) == 1
     assert result["metadata"]["fallbackUsed"] is False
+
+
+def test_daily_quota_429_skips_retries_and_uses_fallback():
+    blocked = provider.GeminiCall(
+        status=429,
+        body={
+            "error": {
+                "code": 429,
+                "status": "RESOURCE_EXHAUSTED",
+                "message": "You exceeded your current quota.",
+                "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel"}],
+            }
+        },
+    )
+    result, seen, sleeps = _run([blocked, _ok("from-fallback", model="gemini-2.5-flash")])
+    assert result["output"] == "from-fallback"
+    assert result["metadata"]["model"] == "gemini-2.5-flash"
+    assert seen == ["gemini-3.8-flash", "gemini-2.5-flash"]
+    assert sleeps == []
+    assert result["cost"] == pytest.approx((100 * 0.30 + 40 * 2.50) / 1_000_000)
+
+
+def test_per_minute_429_still_retries_once():
+    limited = provider.GeminiCall(
+        status=429,
+        body={
+            "error": {
+                "code": 429,
+                "status": "RESOURCE_EXHAUSTED",
+                "message": "Quota exceeded",
+                "details": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel"}, {"retryDelay": "12s"}],
+            }
+        },
+    )
+    result, seen, sleeps = _run([limited, _ok("after-minute-limit")])
+    assert result["output"] == "after-minute-limit"
+    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash"]
+    assert sleeps
 
 
 def test_exhausted_503_calls_fallback_once(tmp_path, monkeypatch):
     log_path = tmp_path / "fallback.log"
     monkeypatch.setenv("QAP_EVAL_FALLBACK_LOG", str(log_path))
-    result, seen, sleeps = _run([_http(503), _http(503), _http(503), _http(503), _ok("from-fallback")])
+    result, seen, sleeps = _run([_http(503), _http(503), _ok("from-fallback", model="gemini-2.5-flash")])
     assert result["output"] == "from-fallback"
     assert result["metadata"]["fallbackUsed"] is True
-    assert result["metadata"]["model"] == "gemini-3.6-flash"
-    assert seen == ["gemini-3.8-flash"] * 4 + ["gemini-3.6-flash"]
-    assert len(sleeps) == 3
-    assert sleeps[0] < sleeps[1] < sleeps[2]
+    assert result["metadata"]["model"] == "gemini-2.5-flash"
+    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-2.5-flash"]
+    assert len(sleeps) == 1
     note = log_path.read_text(encoding="utf-8")
-    assert "gemini-3.6-flash" in note
+    assert "gemini-2.5-flash" in note
     assert "HTTP 503" in note
 
 
 def test_fallback_is_not_retried_when_it_also_fails():
-    result, seen, _sleeps = _run([_http(429)] * 4 + [_http(503)])
+    result, seen, _sleeps = _run([_http(429), _http(429), _http(503)])
     assert result["metadata"]["fallbackUsed"] is True
     assert "called once" in result["error"]
-    assert seen == ["gemini-3.8-flash"] * 4 + ["gemini-3.6-flash"]
+    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-2.5-flash"]
 
 
 def test_hard_statuses_fail_immediately():
@@ -143,10 +181,10 @@ def test_other_status_is_not_retried_or_fallen_back():
 
 
 def test_disabled_fallback_does_not_call_another_model():
-    result, seen, _sleeps = _run([_http(503)] * 4, fallback=None)
+    result, seen, _sleeps = _run([_http(503), _http(503)], fallback=None)
     assert "HTTP 503" in result["error"]
     assert result["metadata"]["fallbackUsed"] is False
-    assert seen == ["gemini-3.8-flash"] * 4
+    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash"]
 
 
 def test_promptfoo_importlib_load_does_not_crash():
@@ -177,7 +215,8 @@ def test_retry_budget_stays_inside_promptfoo_worker_timeout():
     provider.complete(
         "grade this prompt",
         primary_model="gemini-3.8-flash",
-        fallback_model="gemini-3.6-flash",
+        fallback_model="gemini-2.5-flash",
+        model_interval_s=0,
         api_key="test-key",
         temperature=0.2,
         max_output_tokens=4096,
@@ -195,7 +234,7 @@ def test_retry_budget_stays_inside_promptfoo_worker_timeout():
 
 def test_default_fallback_model_is_gemini_3_6_flash(monkeypatch):
     monkeypatch.delenv("GEMINI_FALLBACK_MODEL", raising=False)
-    assert provider.fallback_model_from_env() == "gemini-3.6-flash"
+    assert provider.fallback_model_from_env() == "gemini-2.5-flash"
     assert provider.fallback_model_from_env("none") is None
     assert provider.fallback_model_from_env("off") is None
     assert provider.fallback_model_from_env("gemini-3.5-flash-lite") == "gemini-3.5-flash-lite"

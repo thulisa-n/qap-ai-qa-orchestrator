@@ -60,7 +60,7 @@ def test_promptfoo_config_uses_only_gemini():
     assert "gemini-3.8-flash" in text
     assert "file://gemini_eval_provider.py" in text
     assert "maxRetries: 0" in text
-    assert "maxConcurrency: 2" in text
+    assert "maxConcurrency: 1" in text
     assert "anthropic" not in text.lower()
     assert "openai" not in text.lower()
     assert "AIza" not in text

@@ -14,17 +14,17 @@ Those caps are ceilings for Gemini 3.8 Flash, including rubric grading. Tighten 
 
 The provider is `evals/gemini_eval_provider.py`. It calls `gemini-3.8-flash`. Rubrics and the red team use that same provider. Set `GEMINI_API_KEY` in the environment. Do not commit it.
 
-Transient Gemini failures are retried inside the provider, up to 4 attempts, with exponential backoff and jitter (about 10s, 20s, then 40s). HTTP 503, HTTP 429, and a request timeout qualify. Each socket waits up to 60 seconds. The sleeps and those waits together stop at 240 seconds, inside Promptfoo 0.126's 300 second Python worker timeout (`REQUEST_TIMEOUT_MS`). HTTP 400, 401, and 403 fail immediately. A normal answer is returned on the first success, so a failed assertion is not sent again.
+A 429 that reports `RESOURCE_EXHAUSTED` or a per-day quota id is not retried on that model. HTTP 503, a per-minute 429, and a request timeout are retried once, with a short backoff. Calls to the same model start at least 20 seconds apart, and the eval runs at concurrency 1, so a 5-case run stays under 5 requests per minute per model. Each socket waits up to 60 seconds. The sleeps and those waits together stop at 240 seconds, inside Promptfoo 0.126's 300 second Python worker timeout (`REQUEST_TIMEOUT_MS`). HTTP 400, 401, and 403 fail immediately. A normal answer is returned on the first success, so a failed assertion is not sent again.
 
-If 503 or 429 is still the result after those attempts, the provider calls `GEMINI_FALLBACK_MODEL` once. When that variable is unset, the fallback is `gemini-3.6-flash` (Gemini 3.6 Flash on the [Gemini models page](https://ai.google.dev/gemini-api/docs/models)). Set `GEMINI_FALLBACK_MODEL=none` to skip it. A timeout that exhausts the retries does not call the fallback. The job summary lists each time the fallback produced the graded text. Eval concurrency is 2.
+After that, the provider calls `GEMINI_FALLBACK_MODEL` once. When that variable is unset, the fallback is `gemini-2.5-flash`. The [Gemini models page](https://ai.google.dev/gemini-api/docs/models) still lists that endpoint and also marks it deprecated: from 1 December 2026 requests route to `gemini-3.5-flash-lite`. It is the fallback while this key still has free-tier daily quota on that id. Set `GEMINI_FALLBACK_MODEL=none` to skip it. A timeout that exhausts the retries does not call the fallback. The job summary lists each time the fallback produced the graded text.
 
-The login scenario still has a 20 second latency cap. The provider sets `latencyMs` to the successful Gemini call only. Promptfoo 0.126 uses that value instead of the wall clock around `call_api`, so backoff and failed attempts do not count. The cost estimate uses the same paid list price for `gemini-3.8-flash` and `gemini-3.6-flash` ($0.75 input and $3.75 output per million tokens through 31 December 2026).
+The login scenario still has a 20 second latency cap. The provider sets `latencyMs` to the successful Gemini call only. Promptfoo 0.126 uses that value instead of the wall clock around `call_api`, so backoff and failed attempts do not count. Paid list prices, from the [pricing page](https://ai.google.dev/gemini-api/docs/pricing) checked 2026-11-30: `gemini-3.8-flash` is $0.75 input and $3.75 output per million tokens through 31 December 2026. `gemini-2.5-flash` standard text is $0.30 input and $2.50 output per million tokens, and the output price includes thinking tokens.
 
 ```bash
 export GEMINI_API_KEY=your_key_here
 export PYTHONPATH=.
 npm ci --prefix evals
-npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --max-concurrency 2
+npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --max-concurrency 1
 ```
 
 GitHub Actions job `llm-evals` runs this gate when prompts, agents, or this workflow change. If `GEMINI_API_KEY` is missing, the job skips the live calls and says so. That happens on fork pull requests, which cannot read repository secrets. A static `ai-surface` scan still runs and fails on high findings. Maintainer-branch runs and `workflow_dispatch` are the source of truth once the secret is set.

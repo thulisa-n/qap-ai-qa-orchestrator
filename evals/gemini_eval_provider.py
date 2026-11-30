@@ -4,12 +4,18 @@ Promptfoo 0.126 retries some HTTP 503s inside its own client, but the outages
 on this gate came back as "No candidates" plus an error body, so they were not
 retried. This provider calls Gemini itself:
 
-- HTTP 503, HTTP 429, and a request timeout are retried up to 4 times.
-- The waits between those attempts are exponential with jitter (about 10s, 20s,
-  and 40s), so the four attempts land in roughly one to two minutes.
-- After those retries are exhausted on 503 or 429, one call is made to
-  GEMINI_FALLBACK_MODEL. The default is gemini-3.6-flash, listed as Gemini 3.6
-  Flash on https://ai.google.dev/gemini-api/docs/models (checked 2026-11-30).
+- A 429 that is a daily quota block (RESOURCE_EXHAUSTED or a per-day quota id)
+  is not retried. The provider calls the fallback model once.
+- HTTP 503, a per-minute 429, and a request timeout are retried once (two
+  attempts) with a short backoff. Calls to the same model are at least 20
+  seconds apart, and concurrency is 1, so a 5-case run stays under 5 requests
+  per minute per model.
+- After those retries are exhausted on 503 or a transient 429, one call is made
+  to GEMINI_FALLBACK_MODEL. The default is gemini-2.5-flash. The models page
+  still lists that endpoint and also marks it deprecated, with requests routing
+  to gemini-3.5-flash-lite on 1 December 2026
+  (https://ai.google.dev/gemini-api/docs/models, checked 2026-11-30). It is the
+  fallback because this key still has free-tier daily quota on that id.
   Set GEMINI_FALLBACK_MODEL to "none" to skip that call.
 - HTTP 400, 401, and 403 fail on the first response. A normal response is
   returned immediately so Promptfoo assertions are not retried.
@@ -24,6 +30,7 @@ import os
 import random
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -31,8 +38,12 @@ import urllib.request
 from collections.abc import Callable
 
 PRIMARY_MODEL = "gemini-3.8-flash"
-DEFAULT_FALLBACK_MODEL = "gemini-3.6-flash"
-MAX_ATTEMPTS = 4
+DEFAULT_FALLBACK_MODEL = "gemini-2.5-flash"
+MAX_ATTEMPTS = 2
+# Free tier is 5 requests/minute/model. 20s between starts is 3/minute.
+MODEL_INTERVAL_SECONDS = 20
+_MODEL_SLOTS: dict[str, float] = {}
+_MODEL_SLOT_LOCK = threading.Lock()
 # Promptfoo 0.126 kills the Python worker after REQUEST_TIMEOUT_MS (default
 # 300s) for the whole call_api, including retries. Each socket stays open long
 # enough for a loaded generateContent, and the waits plus those sockets stay
@@ -48,6 +59,9 @@ BACKOFF_BASE_SECONDS = 10
 TOKEN_PRICES_USD_PER_MILLION = {
     "gemini-3.8-flash": {"input": 0.75, "output": 3.75},
     "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    # Standard text price. Source: https://ai.google.dev/gemini-api/docs/pricing
+    # checked 2026-11-30. Output price includes thinking tokens.
+    "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
 }
 HARD_STATUSES = frozenset({400, 401, 403})
 RETRY_STATUSES = frozenset({429, 503})
@@ -244,6 +258,41 @@ def _failure(message: str, *, model: str, attempts: int, fallback_used: bool) ->
     }
 
 
+def _is_daily_quota(call: GeminiCall) -> bool:
+    """True when a 429 is the daily free-tier cap, not a per-minute limit."""
+    if call.timed_out:
+        return False
+    if _error_status(call.status or 0, call.body) != 429:
+        return False
+    blob = json.dumps(call.body or {}).lower()
+    if any(token in blob for token in ("perminute", "per_minute", "per minute", "retryinfo", "retrydelay")):
+        return False
+    if any(token in blob for token in ("perday", "per_day", "per day", "requests per day", "daily")):
+        return True
+    error = call.body.get("error") if isinstance(call.body, dict) else None
+    return isinstance(error, dict) and str(error.get("status", "")).upper() == "RESOURCE_EXHAUSTED"
+
+
+def _pace_model(
+    model: str,
+    *,
+    now: Callable[[], float],
+    sleep: Callable[[float], None],
+    interval_s: float,
+) -> None:
+    if interval_s <= 0:
+        return
+    with _MODEL_SLOT_LOCK:
+        previous = _MODEL_SLOTS.get(model)
+        current = now()
+        wait = 0.0 if previous is None else interval_s - (current - previous)
+        if wait < 0:
+            wait = 0.0
+        _MODEL_SLOTS[model] = current + wait
+    if wait > 0:
+        sleep(wait)
+
+
 def _classify(call: GeminiCall) -> str:
     if call.timed_out:
         return "timeout"
@@ -272,6 +321,7 @@ def complete(
     attempts: int = MAX_ATTEMPTS,
     timeout_s: float = PER_CALL_TIMEOUT_SECONDS,
     budget_s: float = OVERALL_BUDGET_SECONDS,
+    model_interval_s: float = MODEL_INTERVAL_SECONDS,
 ) -> dict:
     text = _prompt_text(prompt)
     if not api_key:
@@ -295,6 +345,7 @@ def complete(
         if left < MIN_CALL_SECONDS:
             return None
         this_timeout = min(float(timeout_s), left)
+        _pace_model(model, now=now, sleep=sleep, interval_s=model_interval_s)
         started = time.perf_counter()
         call = transport(
             model,
@@ -337,6 +388,8 @@ def complete(
         if kind == "retry":
             last_retry_status = _error_status(call.status or 0, call.body)
             last_was_timeout = False
+            if _is_daily_quota(call):
+                break
             continue
         if kind == "timeout":
             last_was_timeout = True
