@@ -37,13 +37,27 @@ def _scripted(calls: list[provider.GeminiCall]):
     return transport, seen
 
 
-def _run(calls, *, fallback="gemini-2.5-flash", rng=lambda: 0.0):
+def _daily_quota() -> provider.GeminiCall:
+    return provider.GeminiCall(
+        status=429,
+        body={
+            "error": {
+                "code": 429,
+                "status": "RESOURCE_EXHAUSTED",
+                "message": "You exceeded your current quota.",
+                "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel"}],
+            }
+        },
+    )
+
+
+def _run(calls, *, fallback="gemini-3.5-flash-lite", rng=lambda: 0.0):
     transport, seen = _scripted(calls)
     sleeps: list[float] = []
     result = provider.complete(
         "grade this prompt",
         primary_model="gemini-3.8-flash",
-        fallback_model=fallback,
+        fallback_models=provider.fallback_models_from_env(fallback) if fallback is not None else [],
         api_key="test-key",
         temperature=0.2,
         max_output_tokens=4096,
@@ -106,21 +120,10 @@ def test_timeout_retries_without_fallback():
 
 
 def test_daily_quota_429_skips_retries_and_uses_fallback():
-    blocked = provider.GeminiCall(
-        status=429,
-        body={
-            "error": {
-                "code": 429,
-                "status": "RESOURCE_EXHAUSTED",
-                "message": "You exceeded your current quota.",
-                "details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel"}],
-            }
-        },
-    )
-    result, seen, sleeps = _run([blocked, _ok("from-fallback", model="gemini-2.5-flash")])
+    result, seen, sleeps = _run([_daily_quota(), _ok("from-fallback")])
     assert result["output"] == "from-fallback"
-    assert result["metadata"]["model"] == "gemini-2.5-flash"
-    assert seen == ["gemini-3.8-flash", "gemini-2.5-flash"]
+    assert result["metadata"]["model"] == "gemini-3.5-flash-lite"
+    assert seen == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
     assert sleeps == []
     assert result["cost"] == pytest.approx((100 * 0.30 + 40 * 2.50) / 1_000_000)
 
@@ -146,22 +149,63 @@ def test_per_minute_429_still_retries_once():
 def test_exhausted_503_calls_fallback_once(tmp_path, monkeypatch):
     log_path = tmp_path / "fallback.log"
     monkeypatch.setenv("QAP_EVAL_FALLBACK_LOG", str(log_path))
-    result, seen, sleeps = _run([_http(503), _http(503), _ok("from-fallback", model="gemini-2.5-flash")])
+    result, seen, sleeps = _run([_http(503), _http(503), _ok("from-fallback")])
     assert result["output"] == "from-fallback"
     assert result["metadata"]["fallbackUsed"] is True
-    assert result["metadata"]["model"] == "gemini-2.5-flash"
-    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-2.5-flash"]
+    assert result["metadata"]["model"] == "gemini-3.5-flash-lite"
+    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
     assert len(sleeps) == 1
     note = log_path.read_text(encoding="utf-8")
-    assert "gemini-2.5-flash" in note
+    assert "gemini-3.5-flash-lite produced the graded output" in note
     assert "HTTP 503" in note
 
 
+def test_fallback_chain_tries_each_model_once(tmp_path, monkeypatch):
+    log_path = tmp_path / "fallback.log"
+    monkeypatch.setenv("QAP_EVAL_FALLBACK_LOG", str(log_path))
+    result, seen, sleeps = _run(
+        [_daily_quota(), _http(503), _daily_quota(), _ok("from-third")],
+        fallback="gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash",
+    )
+    assert result["output"] == "from-third"
+    assert result["metadata"]["model"] == "gemini-2.5-flash"
+    assert result["cost"] == pytest.approx((100 * 0.30 + 40 * 2.50) / 1_000_000)
+    assert seen == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash",
+    ]
+    assert sleeps == []
+    note = log_path.read_text(encoding="utf-8")
+    assert "gemini-2.5-flash produced the graded output" in note
+
+
+def test_hard_error_on_a_fallback_stops_the_chain():
+    result, seen, sleeps = _run(
+        [_daily_quota(), _http(401), _ok("should-not-run")],
+        fallback="gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+    )
+    assert "HTTP 401" in result["error"]
+    assert "Not retried" in result["error"]
+    assert seen == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert sleeps == []
+
+
 def test_fallback_is_not_retried_when_it_also_fails():
-    result, seen, _sleeps = _run([_http(429), _http(429), _http(503)])
+    result, seen, _sleeps = _run(
+        [_http(429), _http(429), _http(503), _http(503), _http(503)],
+        fallback="gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash",
+    )
     assert result["metadata"]["fallbackUsed"] is True
     assert "called once" in result["error"]
-    assert seen == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-2.5-flash"]
+    assert seen == [
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash",
+    ]
 
 
 def test_hard_statuses_fail_immediately():
@@ -181,7 +225,7 @@ def test_other_status_is_not_retried_or_fallen_back():
 
 
 def test_disabled_fallback_does_not_call_another_model():
-    result, seen, _sleeps = _run([_http(503), _http(503)], fallback=None)
+    result, seen, _sleeps = _run([_http(503), _http(503)], fallback="none")
     assert "HTTP 503" in result["error"]
     assert result["metadata"]["fallbackUsed"] is False
     assert seen == ["gemini-3.8-flash", "gemini-3.8-flash"]
@@ -215,7 +259,7 @@ def test_retry_budget_stays_inside_promptfoo_worker_timeout():
     provider.complete(
         "grade this prompt",
         primary_model="gemini-3.8-flash",
-        fallback_model="gemini-2.5-flash",
+        fallback_models=["gemini-2.5-flash"],
         model_interval_s=0,
         api_key="test-key",
         temperature=0.2,
@@ -232,12 +276,57 @@ def test_retry_budget_stays_inside_promptfoo_worker_timeout():
     assert all(item <= provider.PER_CALL_TIMEOUT_SECONDS for item in timeouts)
 
 
-def test_default_fallback_model_is_gemini_3_6_flash(monkeypatch):
+def test_spacing_follows_the_model_rpm():
+    provider._MODEL_SLOTS.clear()
+    clock = {"t": 0.0}
+    sleeps: list[float] = []
+
+    def now() -> float:
+        return clock["t"]
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["t"] += seconds
+
+    def transport(model, prompt, api_key, timeout_s, temperature, max_output_tokens):
+        del model, prompt, api_key, timeout_s, temperature, max_output_tokens
+        return _ok("paced")
+
+    for _ in range(2):
+        provider.complete(
+            "grade this prompt",
+            primary_model="gemini-3.5-flash-lite",
+            fallback_models=[],
+            api_key="test-key",
+            temperature=0.2,
+            max_output_tokens=4096,
+            transport=transport,
+            sleep=sleep,
+            now=now,
+        )
+    assert sleeps == [6.0]
+
+
+def test_default_fallback_chain(monkeypatch):
     monkeypatch.delenv("GEMINI_FALLBACK_MODEL", raising=False)
-    assert provider.fallback_model_from_env() == "gemini-2.5-flash"
-    assert provider.fallback_model_from_env("none") is None
-    assert provider.fallback_model_from_env("off") is None
-    assert provider.fallback_model_from_env("gemini-3.5-flash-lite") == "gemini-3.5-flash-lite"
+    assert provider.fallback_models_from_env() == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash",
+    ]
+    assert provider.fallback_models_from_env("none") == []
+    assert provider.fallback_models_from_env("off") == []
+    assert provider.fallback_models_from_env(" gemini-3.5-flash-lite, gemini-3.1-flash-lite ") == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+    assert provider.interval_seconds("gemini-3.8-flash") == 20
+    assert provider.interval_seconds("gemini-2.5-flash") == 20
+    assert provider.interval_seconds("gemini-3.5-flash-lite") == 6
+    assert provider.interval_seconds("gemini-3.1-flash-lite") == 6
+    assert provider.estimate_cost_usd("gemini-3.5-flash-lite", 1_000_000, 1_000_000) == pytest.approx(2.80)
+    assert provider.estimate_cost_usd("gemini-3.1-flash-lite", 1_000_000, 1_000_000) == pytest.approx(1.75)
+    assert provider.estimate_cost_usd("gemini-2.5-flash", 1_000_000, 1_000_000) == pytest.approx(2.80)
 
 
 def test_call_api_uses_config_and_does_not_retry_a_normal_answer(monkeypatch):
