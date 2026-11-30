@@ -2,14 +2,15 @@
 # The prompt function loads app/src/prompts through the production renderers.
 # Rubric grading uses the same provider. GEMINI_API_KEY is read from the
 # environment. Do not put a key in this file.
-# gemini_eval_provider.py retries HTTP 503, 429, and timeouts, then calls
-# GEMINI_FALLBACK_MODEL once (default gemini-3.6-flash) after 503/429.
+# gemini_eval_provider.py retries a 503 or a per-minute 429 once, then calls
+# GEMINI_FALLBACK_MODEL once (default gemini-2.5-flash). A daily-quota 429
+# is not retried. Concurrency is 1 so a 5-case run stays under 5 RPM.
 # maxRetries: 0 keeps Promptfoo from repeating that loop.
 
 description: QAP Gemini prompt release gate
 
 commandLineOptions:
-  maxConcurrency: 2
+  maxConcurrency: 1
 
 prompts:
   - id: file://render_prompt.py:render_prompt
