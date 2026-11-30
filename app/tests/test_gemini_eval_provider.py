@@ -1,3 +1,4 @@
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -140,6 +141,15 @@ def test_disabled_fallback_does_not_call_another_model():
     assert "HTTP 503" in result["error"]
     assert result["metadata"]["fallbackUsed"] is False
     assert seen == ["gemini-3.8-flash"] * 4
+
+
+def test_promptfoo_importlib_load_does_not_crash():
+    path = Path(__file__).resolve().parents[2] / "evals" / "gemini_eval_provider.py"
+    spec = importlib.util.spec_from_file_location("promptfoo_user_module_probe", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    assert callable(module.call_api)
 
 
 def test_default_fallback_model_is_gemini_3_6_flash(monkeypatch):

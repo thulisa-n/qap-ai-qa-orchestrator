@@ -29,7 +29,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
 
 PRIMARY_MODEL = "gemini-3.8-flash"
 DEFAULT_FALLBACK_MODEL = "gemini-3.6-flash"
@@ -48,11 +47,17 @@ RETRY_STATUSES = frozenset({429, 503})
 GENERATE_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
-@dataclass(frozen=True)
 class GeminiCall:
-    status: int | None
-    body: dict | None
-    timed_out: bool = False
+    """One Gemini HTTP result. A plain class so Promptfoo can import this file.
+
+    Promptfoo loads the provider with importlib and does not insert the module
+    into sys.modules first. A dataclass looks that entry up and crashes.
+    """
+
+    def __init__(self, status: int | None, body: dict | None, timed_out: bool = False) -> None:
+        self.status = status
+        self.body = body
+        self.timed_out = timed_out
 
 
 def fallback_model_from_env(raw: str | None = None) -> str | None:
