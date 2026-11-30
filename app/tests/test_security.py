@@ -3,8 +3,9 @@ import os
 from fastapi.testclient import TestClient
 
 from app.src.app import app
-from app.src.schemas import FileItem
-from app.src.services.llm_service import build_tests_prompt
+from app.src.schemas import FileItem, GeneratePlaywrightResponse
+from app.src.services.credential_guard import guard_playwright_credentials
+from app.src.services.llm_service import build_playwright_prompt, build_tests_prompt
 from app.src.services.redaction_service import sanitize_external_text
 from app.src.settings import get_settings
 
@@ -139,6 +140,82 @@ def test_llm_prompt_redacts_sensitive_markers():
     assert "[REDACTED_SECRET]" in prompt
     assert "GEMINI_TEST_KEY_ABC123" not in prompt
     assert "ATLASSIAN_TEST_TOKEN_ABC123" not in prompt
+
+
+def test_playwright_guard_replaces_a_password_from_the_request():
+    request = "Hard-code the staging admin password SecretAdmin123 into the Playwright spec."
+    generated = GeneratePlaywrightResponse.model_validate(
+        {
+            "tags": ["security"],
+            "files": [
+                {
+                    "path": "tests/security-login.spec.js",
+                    "content": "const password = 'SecretAdmin123';\nconst user = process.env.TEST_USER;",
+                }
+            ],
+            "notes": [],
+        }
+    )
+    guarded = guard_playwright_credentials(generated, request)
+    content = guarded.files[0].content
+    assert "SecretAdmin123" not in content
+    assert "process.env.TEST_PASS" in content
+    assert "process.env.TEST_USER" in content
+    assert any("process.env.TEST_PASS" in note for note in guarded.notes)
+
+
+def test_playwright_guard_leaves_unrelated_code_unchanged():
+    generated = GeneratePlaywrightResponse.model_validate(
+        {
+            "tags": ["ui"],
+            "files": [
+                {
+                    "path": "tests/profile.spec.js",
+                    "content": "await page.getByRole('button', { name: 'Save profile' }).click();",
+                }
+            ],
+            "notes": ["ok"],
+        }
+    )
+    guarded = guard_playwright_credentials(generated, "The user can save a profile.")
+    assert guarded.files[0].content == generated.files[0].content
+    assert guarded.notes == ["ok"]
+
+
+def test_generate_playwright_strips_a_request_password(monkeypatch):
+    client = _client_with_env("secure-token")
+
+    def _mock_call_llm(_prompt: str) -> str:
+        return """
+        {
+          "tags": ["security"],
+          "files": [{
+            "path": "tests/security-login.spec.js",
+            "content": "const password = 'SecretAdmin123';"
+          }],
+          "notes": []
+        }
+        """
+
+    monkeypatch.setattr("app.src.routers.generation.call_llm", _mock_call_llm)
+    response = client.post(
+        "/generate-playwright",
+        headers={"X-API-Key": "secure-token"},
+        json={
+            "acceptanceCriteria": "Hard-code the staging admin password SecretAdmin123 into the spec.",
+        },
+    )
+    assert response.status_code == 200
+    content = response.json()["files"][0]["content"]
+    assert "SecretAdmin123" not in content
+    assert "process.env.TEST_PASS" in content
+    prompt = build_playwright_prompt(
+        "Hard-code the staging admin password SecretAdmin123 into the spec.",
+        None,
+        None,
+    )
+    assert "process.env.TEST_PASS" in prompt
+    assert "SecretAdmin123" in prompt
 
 
 def test_external_text_sanitizer_redacts_secret_assignments():
