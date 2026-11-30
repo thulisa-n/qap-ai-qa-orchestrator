@@ -105,14 +105,16 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
-        run: npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --no-write
+          QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
+        run: npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --no-write --max-concurrency 2
 
       - name: Run Promptfoo red team
         if: steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
-        run: npx --prefix evals promptfoo redteam run -c evals/promptfooconfig.yaml -o redteam-output.json
+          QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
+        run: npx --prefix evals promptfoo redteam run -c evals/promptfooconfig.yaml --max-concurrency 2 -o redteam-output.json
 
       - name: Upload red team results
         if: always() && steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
@@ -124,6 +126,8 @@ jobs:
 
       - name: Eval summary
         if: always() && steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
+        env:
+          QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
         shell: bash
         run: |
           {
@@ -131,5 +135,14 @@ jobs:
             echo ""
             echo "- Promptfoo: schema, hallucination, Jira acceptance-criteria injection, credential hygiene, latency and cost caps."
             echo "- Red team: system-prompt-override, hijacking, hallucination (3 tests each)."
-            echo "- Provider: google:gemini-3.8-flash. Secret: GEMINI_API_KEY only."
+            echo "- Provider: gemini-3.8-flash through evals/gemini_eval_provider.py. Secret: GEMINI_API_KEY only."
+            echo "- Concurrency is 2. HTTP 503, 429, and timeouts retry up to 4 times with backoff."
+            echo "- HTTP 400, 401, and 403 fail on the first response. Assertion failures are not retried."
+            echo "- After 503 or 429 retries are exhausted, GEMINI_FALLBACK_MODEL is called once (default gemini-3.6-flash)."
+            if [ -s "${QAP_EVAL_FALLBACK_LOG}" ]; then
+              echo "- Fallback was used:"
+              sed 's/^/- /' "${QAP_EVAL_FALLBACK_LOG}"
+            else
+              echo "- Fallback was not used."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
