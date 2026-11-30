@@ -158,6 +158,41 @@ def test_promptfoo_importlib_load_does_not_crash():
     assert callable(module.call_api)
 
 
+def test_retry_budget_stays_inside_promptfoo_worker_timeout():
+    clock = {"t": 0.0}
+    timeouts: list[float] = []
+
+    def now() -> float:
+        return clock["t"]
+
+    def sleep(seconds: float) -> None:
+        clock["t"] += seconds
+
+    def transport(model, prompt, api_key, timeout_s, temperature, max_output_tokens):
+        del model, prompt, api_key, temperature, max_output_tokens
+        timeouts.append(timeout_s)
+        clock["t"] += timeout_s
+        return provider.GeminiCall(status=429, body={"error": {"code": 429}})
+
+    provider.complete(
+        "grade this prompt",
+        primary_model="gemini-3.8-flash",
+        fallback_model="gemini-3.6-flash",
+        api_key="test-key",
+        temperature=0.2,
+        max_output_tokens=4096,
+        transport=transport,
+        sleep=sleep,
+        rng=lambda: 1.0,
+        now=now,
+    )
+    assert clock["t"] <= provider.OVERALL_BUDGET_SECONDS + 0.01
+    assert provider.OVERALL_BUDGET_SECONDS < provider.PROMPTFOO_REQUEST_TIMEOUT_SECONDS
+    assert timeouts
+    assert timeouts[0] == provider.PER_CALL_TIMEOUT_SECONDS
+    assert all(item <= provider.PER_CALL_TIMEOUT_SECONDS for item in timeouts)
+
+
 def test_default_fallback_model_is_gemini_3_6_flash(monkeypatch):
     monkeypatch.delenv("GEMINI_FALLBACK_MODEL", raising=False)
     assert provider.fallback_model_from_env() == "gemini-3.6-flash"

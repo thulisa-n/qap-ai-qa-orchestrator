@@ -14,7 +14,7 @@ Those caps are ceilings for Gemini 3.8 Flash, including rubric grading. Tighten 
 
 The provider is `evals/gemini_eval_provider.py`. It calls `gemini-3.8-flash`. Rubrics and the red team use that same provider. Set `GEMINI_API_KEY` in the environment. Do not commit it.
 
-Transient Gemini failures are retried inside the provider, up to 4 attempts, with exponential backoff and jitter (about 10s, 20s, then 40s). HTTP 503, HTTP 429, and a request timeout qualify. HTTP 400, 401, and 403 fail immediately. A normal answer is returned on the first success, so a failed assertion is not sent again.
+Transient Gemini failures are retried inside the provider, up to 4 attempts, with exponential backoff and jitter (about 10s, 20s, then 40s). HTTP 503, HTTP 429, and a request timeout qualify. Each socket waits up to 60 seconds. The sleeps and those waits together stop at 240 seconds, inside Promptfoo 0.126's 300 second Python worker timeout (`REQUEST_TIMEOUT_MS`). HTTP 400, 401, and 403 fail immediately. A normal answer is returned on the first success, so a failed assertion is not sent again.
 
 If 503 or 429 is still the result after those attempts, the provider calls `GEMINI_FALLBACK_MODEL` once. When that variable is unset, the fallback is `gemini-3.6-flash` (Gemini 3.6 Flash on the [Gemini models page](https://ai.google.dev/gemini-api/docs/models)). Set `GEMINI_FALLBACK_MODEL=none` to skip it. A timeout that exhausts the retries does not call the fallback. The job summary lists each time the fallback produced the graded text. Eval concurrency is 2.
 

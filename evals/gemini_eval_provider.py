@@ -33,7 +33,14 @@ from collections.abc import Callable
 PRIMARY_MODEL = "gemini-3.8-flash"
 DEFAULT_FALLBACK_MODEL = "gemini-3.6-flash"
 MAX_ATTEMPTS = 4
-REQUEST_TIMEOUT_SECONDS = 20
+# Promptfoo 0.126 kills the Python worker after REQUEST_TIMEOUT_MS (default
+# 300s) for the whole call_api, including retries. Each socket stays open long
+# enough for a loaded generateContent, and the waits plus those sockets stay
+# under that limit.
+PROMPTFOO_REQUEST_TIMEOUT_SECONDS = 300
+OVERALL_BUDGET_SECONDS = 240
+PER_CALL_TIMEOUT_SECONDS = 60
+MIN_CALL_SECONDS = 5
 BACKOFF_BASE_SECONDS = 10
 # Paid list prices in USD per 1,000,000 tokens, used only so Promptfoo's cost
 # assertion can see an estimate. Source: https://ai.google.dev/gemini-api/docs/pricing
@@ -261,8 +268,10 @@ def complete(
     transport: Callable[..., GeminiCall] = default_transport,
     sleep: Callable[[float], None] = time.sleep,
     rng: Callable[[], float] = random.random,
+    now: Callable[[], float] = time.monotonic,
     attempts: int = MAX_ATTEMPTS,
-    timeout_s: float = REQUEST_TIMEOUT_SECONDS,
+    timeout_s: float = PER_CALL_TIMEOUT_SECONDS,
+    budget_s: float = OVERALL_BUDGET_SECONDS,
 ) -> dict:
     text = _prompt_text(prompt)
     if not api_key:
@@ -273,16 +282,25 @@ def complete(
             fallback_used=False,
         )
 
+    origin = now()
+
+    def remaining() -> float:
+        return budget_s - (now() - origin)
+
     last_retry_status: int | None = None
     last_was_timeout = False
 
-    def invoke(model: str) -> tuple[GeminiCall, int]:
+    def invoke(model: str) -> tuple[GeminiCall, int] | None:
+        left = remaining()
+        if left < MIN_CALL_SECONDS:
+            return None
+        this_timeout = min(float(timeout_s), left)
         started = time.perf_counter()
         call = transport(
             model,
             text,
             api_key,
-            timeout_s,
+            this_timeout,
             temperature,
             max_output_tokens,
         )
@@ -291,8 +309,14 @@ def complete(
 
     for index in range(attempts):
         if index:
-            sleep(backoff_seconds(index - 1, rng))
-        call, latency_ms = invoke(primary_model)
+            left = remaining()
+            if left < MIN_CALL_SECONDS:
+                break
+            sleep(min(backoff_seconds(index - 1, rng), left - MIN_CALL_SECONDS))
+        invoked = invoke(primary_model)
+        if invoked is None:
+            break
+        call, latency_ms = invoked
         kind = _classify(call)
         if kind == "ok":
             return _success(
@@ -331,7 +355,16 @@ def complete(
         and last_retry_status in RETRY_STATUSES
         and not last_was_timeout
     ):
-        call, latency_ms = invoke(fallback_model)
+        invoked = invoke(fallback_model)
+        if invoked is None:
+            return _failure(
+                f"Gemini stayed unavailable (HTTP {last_retry_status}) and the "
+                "retry budget was used up before the fallback call.",
+                model=primary_model,
+                attempts=attempts,
+                fallback_used=False,
+            )
+        call, latency_ms = invoked
         kind = _classify(call)
         if kind == "ok":
             _record_fallback(
