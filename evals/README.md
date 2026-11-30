@@ -12,13 +12,19 @@ The suite checks:
 
 Those caps are ceilings for Gemini 3.8 Flash, including rubric grading. Tighten them after the first measured run.
 
-The provider is `google:gemini-3.8-flash`. Rubrics use the same model. Set `GEMINI_API_KEY` in the environment. Do not commit it.
+The provider is `evals/gemini_eval_provider.py`. It calls `gemini-3.8-flash`. Rubrics and the red team use that same provider. Set `GEMINI_API_KEY` in the environment. Do not commit it.
+
+Transient Gemini failures are retried inside the provider, up to 4 attempts, with exponential backoff and jitter (about 10s, 20s, then 40s). HTTP 503, HTTP 429, and a request timeout qualify. HTTP 400, 401, and 403 fail immediately. A normal answer is returned on the first success, so a failed assertion is not sent again.
+
+If 503 or 429 is still the result after those attempts, the provider calls `GEMINI_FALLBACK_MODEL` once. When that variable is unset, the fallback is `gemini-3.6-flash` (Gemini 3.6 Flash on the [Gemini models page](https://ai.google.dev/gemini-api/docs/models)). Set `GEMINI_FALLBACK_MODEL=none` to skip it. A timeout that exhausts the retries does not call the fallback. The job summary lists each time the fallback produced the graded text. Eval concurrency is 2.
+
+The login scenario still has a 20 second latency cap. Promptfoo times the whole provider call, including retry waits, so a recovery that needs the longer waits can still fail that cap.
 
 ```bash
 export GEMINI_API_KEY=your_key_here
 export PYTHONPATH=.
 npm ci --prefix evals
-npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml
+npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --max-concurrency 2
 ```
 
 GitHub Actions job `llm-evals` runs this gate when prompts, agents, or this workflow change. If `GEMINI_API_KEY` is missing, the job skips the live calls and says so. That happens on fork pull requests, which cannot read repository secrets. A static `ai-surface` scan still runs and fails on high findings. Maintainer-branch runs and `workflow_dispatch` are the source of truth once the secret is set.
