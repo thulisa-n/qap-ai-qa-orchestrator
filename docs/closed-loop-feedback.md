@@ -102,6 +102,16 @@ Required fields:
 - If `commentOnJira` is `true` and `issueKey` is missing, the API returns `400`.
 - Output is schema-validated and returns `502` if model output is malformed.
 
+## Untrusted inputs
+
+Before the prompt is sent, QAP wraps each closed-loop input in delimiter tags and rewrites a closing tag typed inside that text so it cannot end the block:
+
+- CI or Playwright logs in `failureReport` are wrapped as `<failure_report>`.
+- A ticket comment sent as `jiraComment` is wrapped as `<jira_comment>`. This field is optional and limited to 8000 characters. Rule C can keep putting the comment body in `failureReport`; that text is wrapped as the failure report. Use `jiraComment` when the log and the comment are both present.
+- Heal retries wrap the retry context as `<healing_context>` before the next scenario, Playwright, critic, or decision prompt.
+
+Implementation: `wrap_untrusted` in `app/src/services/llm_service.py`.
+
 ## Classification semantics
 
 - `flake`: likely nondeterministic test behavior (timing/selectors/retries).

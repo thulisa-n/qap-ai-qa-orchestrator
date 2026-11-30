@@ -261,6 +261,7 @@ def analyze_feedback_failures_endpoint(
             payload.failureReport,
             payload.source,
             payload.context,
+            payload.jiraComment,
         )
         text = call_llm(prompt)
         try:
