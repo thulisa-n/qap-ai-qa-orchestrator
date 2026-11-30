@@ -136,15 +136,15 @@ jobs:
             echo "- Promptfoo: schema, hallucination, Jira acceptance-criteria injection, credential hygiene, latency and cost caps."
             echo "- Red team: system-prompt-override, hijacking, hallucination (3 tests each)."
             echo "- Provider: gemini-3.8-flash through evals/gemini_eval_provider.py. Secret: GEMINI_API_KEY only."
-            echo "- Concurrency is 1. Calls to one model are at least 20 seconds apart, under the 5 RPM free-tier limit."
-            echo "- HTTP 503 and per-minute 429s retry once. A daily-quota 429 (RESOURCE_EXHAUSTED or a per-day quota id) is not retried."
+            echo "- Concurrency is 1. Calls to a 5 RPM model are 20 seconds apart. Calls to a 15 RPM model are 6 seconds apart."
+            echo "- HTTP 503 and per-minute 429s retry once on the primary model. A daily-quota 429 is not retried."
             echo "- HTTP 400, 401, and 403 fail on the first response. Assertion failures are not retried."
-            echo "- GEMINI_FALLBACK_MODEL is called once after that (default gemini-2.5-flash)."
+            echo "- GEMINI_FALLBACK_MODEL is an ordered chain, each model called once (default gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash)."
             if [ -s "${QAP_EVAL_FALLBACK_LOG}" ]; then
-              echo "- Fallback was used:"
+              echo "- Graded outputs:"
               sed 's/^/- /' "${QAP_EVAL_FALLBACK_LOG}"
             else
-              echo "- Fallback was not used."
+              echo "- No graded output was recorded."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           python3 - <<'PY'
@@ -177,6 +177,11 @@ jobs:
               description = (row.get("testCase") or {}).get("description") or row.get("description") or "unnamed test"
               state = "pass" if row.get("success") else "fail"
               lines.append(f"- {state}: {description}")
+              response = row.get("response") if isinstance(row.get("response"), dict) else {}
+              meta = response.get("metadata") if isinstance(response.get("metadata"), dict) else {}
+              model = meta.get("model")
+              if model:
+                  lines.append(f"  - model: {model}")
               if row.get("error"):
                   lines.append(f"  - error: {row['error']}")
               components = (row.get("gradingResult") or {}).get("componentResults") or []

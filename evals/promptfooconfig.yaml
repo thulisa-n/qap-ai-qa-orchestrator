@@ -2,9 +2,11 @@
 # The prompt function loads app/src/prompts through the production renderers.
 # Rubric grading uses the same provider. GEMINI_API_KEY is read from the
 # environment. Do not put a key in this file.
-# gemini_eval_provider.py retries a 503 or a per-minute 429 once, then calls
-# GEMINI_FALLBACK_MODEL once (default gemini-2.5-flash). A daily-quota 429
-# is not retried. Concurrency is 1 so a 5-case run stays under 5 RPM.
+# gemini_eval_provider.py retries a 503 or a per-minute 429 once on the primary
+# model. GEMINI_FALLBACK_MODEL is a comma-separated chain. The default is
+# gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash. Each is
+# called once after a daily-quota 429, a 503, or exhausted retries.
+# Concurrency is 1. Call spacing follows each model's RPM.
 # maxRetries: 0 keeps Promptfoo from repeating that loop.
 
 description: QAP Gemini prompt release gate

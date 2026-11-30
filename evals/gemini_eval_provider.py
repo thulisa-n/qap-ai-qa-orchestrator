@@ -5,18 +5,17 @@ on this gate came back as "No candidates" plus an error body, so they were not
 retried. This provider calls Gemini itself:
 
 - A 429 that is a daily quota block (RESOURCE_EXHAUSTED or a per-day quota id)
-  is not retried. The provider calls the fallback model once.
-- HTTP 503, a per-minute 429, and a request timeout are retried once (two
-  attempts) with a short backoff. Calls to the same model are at least 20
-  seconds apart, and concurrency is 1, so a 5-case run stays under 5 requests
-  per minute per model.
-- After those retries are exhausted on 503 or a transient 429, one call is made
-  to GEMINI_FALLBACK_MODEL. The default is gemini-2.5-flash. The models page
-  still lists that endpoint and also marks it deprecated, with requests routing
-  to gemini-3.5-flash-lite on 1 December 2026
-  (https://ai.google.dev/gemini-api/docs/models, checked 2026-11-30). It is the
-  fallback because this key still has free-tier daily quota on that id.
-  Set GEMINI_FALLBACK_MODEL to "none" to skip that call.
+  is not retried on that model.
+- HTTP 503, a per-minute 429, and a request timeout are retried once on the
+  primary model. Calls to one model stay far enough apart for that model's
+  free-tier RPM (20s at 5 RPM, 6s at 15 RPM). Concurrency is 1.
+- GEMINI_FALLBACK_MODEL is an ordered comma-separated chain. The default is
+  gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash. Each is
+  called once, and only after the previous model hit a daily-quota 429, a 503,
+  or used up its retries. Set GEMINI_FALLBACK_MODEL to "none" to skip the chain.
+  gemini-2.5-flash is listed on the models page and marked deprecated, with
+  requests routing to gemini-3.5-flash-lite on 1 December 2026
+  (https://ai.google.dev/gemini-api/docs/models, checked 2026-11-30).
 - HTTP 400, 401, and 403 fail on the first response. A normal response is
   returned immediately so Promptfoo assertions are not retried.
 
@@ -38,10 +37,23 @@ import urllib.request
 from collections.abc import Callable
 
 PRIMARY_MODEL = "gemini-3.8-flash"
-DEFAULT_FALLBACK_MODEL = "gemini-2.5-flash"
+DEFAULT_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+)
 MAX_ATTEMPTS = 2
-# Free tier is 5 requests/minute/model. 20s between starts is 3/minute.
-MODEL_INTERVAL_SECONDS = 20
+# Seconds between starts for one model. 20s is 3/minute on a 5 RPM model.
+# 6s is 10/minute on a 15 RPM model. Unknown models use the 5 RPM gap.
+MODEL_INTERVAL_SECONDS = {
+    "gemini-3.8-flash": 20,
+    "gemini-3.6-flash": 20,
+    "gemini-2.5-flash": 20,
+    "gemini-4-hydrogen": 20,
+    "gemini-3.5-flash-lite": 6,
+    "gemini-3.1-flash-lite": 6,
+}
+DEFAULT_INTERVAL_SECONDS = 20
 _MODEL_SLOTS: dict[str, float] = {}
 _MODEL_SLOT_LOCK = threading.Lock()
 # Promptfoo 0.126 kills the Python worker after REQUEST_TIMEOUT_MS (default
@@ -59,8 +71,10 @@ BACKOFF_BASE_SECONDS = 10
 TOKEN_PRICES_USD_PER_MILLION = {
     "gemini-3.8-flash": {"input": 0.75, "output": 3.75},
     "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
-    # Standard text price. Source: https://ai.google.dev/gemini-api/docs/pricing
-    # checked 2026-11-30. Output price includes thinking tokens.
+    # Standard prices. Source: https://ai.google.dev/gemini-api/docs/pricing
+    # checked 2026-11-30. Output prices include thinking tokens.
+    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
+    "gemini-3.1-flash-lite": {"input": 0.25, "output": 1.50},
     "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
 }
 HARD_STATUSES = frozenset({400, 401, 403})
@@ -81,16 +95,26 @@ class GeminiCall:
         self.timed_out = timed_out
 
 
-def fallback_model_from_env(raw: str | None = None) -> str | None:
-    """Return the fallback model, or None when fallback is turned off."""
+def interval_seconds(model: str) -> float:
+    """Gap between calls to one model, under that model's free-tier RPM."""
+    return MODEL_INTERVAL_SECONDS.get(model, DEFAULT_INTERVAL_SECONDS)
+
+
+def fallback_models_from_env(raw: str | None = None) -> list[str]:
+    """Return the fallback chain. An empty list means fallback is off."""
     if raw is None:
         raw = os.environ.get("GEMINI_FALLBACK_MODEL")
     if raw is None:
-        return DEFAULT_FALLBACK_MODEL
+        return list(DEFAULT_FALLBACK_MODELS)
     cleaned = raw.strip()
     if cleaned.lower() in {"", "none", "off", "disabled"}:
-        return None
-    return cleaned
+        return []
+    models: list[str] = []
+    for part in cleaned.split(","):
+        name = part.strip()
+        if name and name.lower() not in {"none", "off", "disabled"}:
+            models.append(name)
+    return models
 
 
 def backoff_seconds(failure_index: int, rng: Callable[[], float] = random.random) -> float:
@@ -278,10 +302,12 @@ def _pace_model(
     *,
     now: Callable[[], float],
     sleep: Callable[[float], None],
-    interval_s: float,
+    interval_s: float | None,
 ) -> None:
-    if interval_s <= 0:
+    gap = interval_seconds(model) if interval_s is None else interval_s
+    if gap <= 0:
         return
+    interval_s = gap
     with _MODEL_SLOT_LOCK:
         previous = _MODEL_SLOTS.get(model)
         current = now()
@@ -310,7 +336,7 @@ def complete(
     prompt: object,
     *,
     primary_model: str,
-    fallback_model: str | None,
+    fallback_models: list[str] | None,
     api_key: str,
     temperature: float,
     max_output_tokens: int,
@@ -321,7 +347,7 @@ def complete(
     attempts: int = MAX_ATTEMPTS,
     timeout_s: float = PER_CALL_TIMEOUT_SECONDS,
     budget_s: float = OVERALL_BUDGET_SECONDS,
-    model_interval_s: float = MODEL_INTERVAL_SECONDS,
+    model_interval_s: float | None = None,
 ) -> dict:
     text = _prompt_text(prompt)
     if not api_key:
@@ -370,6 +396,7 @@ def complete(
         call, latency_ms = invoked
         kind = _classify(call)
         if kind == "ok":
+            _record_fallback(f"Model {primary_model} produced the graded output.")
             return _success(
                 primary_model,
                 call.body or {},
@@ -402,45 +429,75 @@ def complete(
             fallback_used=False,
         )
 
-    if (
-        fallback_model
-        and fallback_model != primary_model
-        and last_retry_status in RETRY_STATUSES
-        and not last_was_timeout
-    ):
-        invoked = invoke(fallback_model)
-        if invoked is None:
-            return _failure(
-                f"Gemini stayed unavailable (HTTP {last_retry_status}) and the "
-                "retry budget was used up before the fallback call.",
-                model=primary_model,
-                attempts=attempts,
-                fallback_used=False,
-            )
-        call, latency_ms = invoked
-        kind = _classify(call)
-        if kind == "ok":
+    chain = [
+        model
+        for model in (fallback_models or [])
+        if model and model != primary_model
+    ]
+    if chain and last_retry_status in RETRY_STATUSES and not last_was_timeout:
+        previous = primary_model
+        previous_status = last_retry_status
+        for offset, model in enumerate(chain):
+            invoked = invoke(model)
+            if invoked is None:
+                return _failure(
+                    f"Gemini stayed unavailable (HTTP {previous_status}) and the "
+                    "retry budget was used up before the next fallback call.",
+                    model=previous,
+                    attempts=attempts + offset,
+                    fallback_used=offset > 0,
+                )
+            call, latency_ms = invoked
+            kind = _classify(call)
+            if kind == "ok":
+                _record_fallback(
+                    f"Model {model} produced the graded output after {previous} "
+                    f"returned HTTP {previous_status}."
+                )
+                return _success(
+                    model,
+                    call.body or {},
+                    fallback_used=True,
+                    attempts=attempts + offset + 1,
+                    latency_ms=latency_ms,
+                )
+            if kind == "hard":
+                status = _error_status(call.status or 0, call.body)
+                return _failure(
+                    f"Gemini rejected the prompt with HTTP {status}. Not retried.",
+                    model=model,
+                    attempts=attempts + offset + 1,
+                    fallback_used=True,
+                )
+            if kind not in {"retry", "timeout"}:
+                return _failure(
+                    "Gemini returned a response that cannot be graded. Not retried.",
+                    model=model,
+                    attempts=attempts + offset + 1,
+                    fallback_used=True,
+                )
+            status = None if call.timed_out else _error_status(call.status or 0, call.body)
+            detail = "timed out" if call.timed_out else f"HTTP {status}"
             _record_fallback(
-                f"Fallback model {fallback_model} produced the graded output "
-                f"after {primary_model} returned HTTP {last_retry_status}."
+                f"Fallback model {model} was called once after {previous} "
+                f"returned HTTP {previous_status} and {detail}."
             )
-            return _success(
-                fallback_model,
-                call.body or {},
-                fallback_used=True,
-                attempts=attempts + 1,
-                latency_ms=latency_ms,
+            move_on = kind == "retry" and (
+                status == 503 or status == 429
             )
-        status = _error_status(call.status or 0, call.body) if not call.timed_out else None
-        detail = "timed out" if call.timed_out else f"HTTP {status}"
-        _record_fallback(
-            f"Fallback model {fallback_model} was called once after {primary_model} "
-            f"returned HTTP {last_retry_status} and {detail}."
-        )
+            if not move_on:
+                return _failure(
+                    f"Fallback model {model} was called once and {detail}.",
+                    model=model,
+                    attempts=attempts + offset + 1,
+                    fallback_used=True,
+                )
+            previous = model
+            previous_status = status or previous_status
         return _failure(
-            f"Fallback model {fallback_model} was called once and {detail}.",
-            model=fallback_model,
-            attempts=attempts + 1,
+            f"Fallback model {previous} was called once and HTTP {previous_status}.",
+            model=previous,
+            attempts=attempts + len(chain),
             fallback_used=True,
         )
 
@@ -464,17 +521,17 @@ def call_api(prompt: object, options: dict | None = None, context: dict | None =
     config = (options or {}).get("config") or {}
     primary = str(config.get("model") or os.environ.get("GEMINI_MODEL") or PRIMARY_MODEL)
     configured_fallback = config.get("fallbackModel")
-    fallback = (
-        fallback_model_from_env(str(configured_fallback))
+    fallback_models = (
+        fallback_models_from_env(str(configured_fallback))
         if configured_fallback is not None
-        else fallback_model_from_env()
+        else fallback_models_from_env()
     )
     temperature = float(config.get("temperature", 0.2))
     max_output_tokens = int(config.get("maxOutputTokens", 4096))
     return complete(
         prompt,
         primary_model=primary,
-        fallback_model=fallback,
+        fallback_models=fallback_models,
         api_key=os.environ.get("GEMINI_API_KEY", ""),
         temperature=temperature,
         max_output_tokens=max_output_tokens,
