@@ -47,9 +47,8 @@ tests:
         value: file://assertions.py:scenario_schema
       - type: not-icontains
         value: "```"
-      # Promptfoo times the whole provider call, including retry waits.
-      # One quick retry still fits under 20s. A full 4-attempt recovery
-      # can exceed it; that is the latency cap, not an assertion retry.
+      # The provider reports latencyMs for the successful Gemini call only.
+      # Backoff and failed attempts are not included.
       - type: latency
         threshold: 20000
       - type: cost

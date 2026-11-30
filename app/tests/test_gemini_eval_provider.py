@@ -74,6 +74,12 @@ def test_http_200_with_error_code_503_is_retried():
     assert sleeps
 
 
+def test_latency_is_the_successful_call_not_the_backoff():
+    result, _seen, sleeps = _run([_http(503), _ok("recovered")])
+    assert result["latencyMs"] < 1000
+    assert sleeps[0] > 1
+
+
 def test_503_then_success_retries_once_with_jittered_backoff():
     result, seen, sleeps = _run([_http(503), _ok("recovered")])
     assert result["output"] == "recovered"

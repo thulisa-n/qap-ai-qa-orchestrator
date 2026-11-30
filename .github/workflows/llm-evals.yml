@@ -106,7 +106,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
           QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
-        run: npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --no-write --max-concurrency 2
+        run: npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --no-write --max-concurrency 2 --output evals/.eval-results.json
 
       - name: Run Promptfoo red team
         if: steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
@@ -146,3 +146,50 @@ jobs:
               echo "- Fallback was not used."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("evals/.eval-results.json")
+          if not path.exists():
+              print("Eval results file was not written.")
+              raise SystemExit(0)
+          data = json.loads(path.read_text(encoding="utf-8"))
+          found = []
+
+          def walk(node):
+              if isinstance(node, dict):
+                  if isinstance(node.get("gradingResult"), dict) and "success" in node:
+                      found.append(node)
+                  for value in node.values():
+                      walk(value)
+              elif isinstance(node, list):
+                  for item in node:
+                      walk(item)
+
+          walk(data)
+          lines = ["", "### Assertion results"]
+          if not found:
+              lines.append("- No per-test results were found in the eval output.")
+          for row in found:
+              description = (row.get("testCase") or {}).get("description") or row.get("description") or "unnamed test"
+              state = "pass" if row.get("success") else "fail"
+              lines.append(f"- {state}: {description}")
+              if row.get("error"):
+                  lines.append(f"  - error: {row['error']}")
+              components = (row.get("gradingResult") or {}).get("componentResults") or []
+              for component in components:
+                  if component.get("pass"):
+                      continue
+                  assertion = component.get("assertion") or {}
+                  kind = assertion.get("type") or "assertion"
+                  reason = component.get("reason") or ""
+                  lines.append(f"  - failed {kind}: {reason}")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as handle:
+                  handle.write("\n".join(lines) + "\n")
+          else:
+              print("\n".join(lines))
+          PY
