@@ -37,3 +37,14 @@ Thanks for contributing to QAP AI QA Engine.
 - Never commit `.env` files or API tokens.
 - Follow existing input validation and path safety patterns in `app/src/schemas.py` and `app/src/services/file_service.py`.
 - Keep error responses generic to avoid leaking internal details.
+
+## Agent runtime
+
+QAP stays on the hand-rolled sequential loop and the raw Gemini SDK. `call_llm` in `app/src/services/llm_service.py` calls `google-genai` directly. The loop is the full QA flow in `app/src/routers/jira.py`: generate scenarios, generate Playwright, score with the critic, check the deterministic validator, remediate with a hard cap of three heal attempts, then apply the governance gate in `app/src/governance/engine.py`. Human QA remains the final authority.
+
+Do not add LangChain, LangGraph, or AutoGen. Do not add vector retrieval over code, tickets, or test artifacts. Do not rewrite this loop as a multi-agent system.
+
+This is a design constraint, recorded so it is not "improved" away:
+
+- The production coding agents surveyed by Barbaste et al., *Harness Engineering* (arXiv:2609.00006, July 2026), did not import a general-purpose agent framework, and none retrieved source code with vector embeddings (Observation 9, pp. 53–56). Recommendation 15 (p. 70) is to call the raw SDK for the agent runtime. Recommendation 16 (p. 70) is to skip a vector-embedding layer over code.
+- QAP's loop is already a linear sequence with an explicit stop (the three-attempt heal cap plus the governance gate). A framework or a multi-agent rewrite would replace that runtime. Recommendation 12 (p. 69) is to stay single-agent until there is a concrete breadth-first phase where parallel context isolation beats doing the steps in order. This QA flow does not have that phase: critic, validator, remediation, and governance run on the same artifacts, one pass at a time.
