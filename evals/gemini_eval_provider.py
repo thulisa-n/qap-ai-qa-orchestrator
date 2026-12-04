@@ -7,8 +7,10 @@ retried. This provider calls Gemini itself:
 - A 429 that is a daily quota block (RESOURCE_EXHAUSTED or a per-day quota id)
   is not retried on that model.
 - HTTP 503, a per-minute 429, and a request timeout are retried once on the
-  primary model. Calls to one model stay far enough apart for that model's
-  free-tier RPM (20s at 5 RPM, 6s at 15 RPM). Concurrency is 1.
+  primary model, then the fallback chain is walked. A timeout on a fallback
+  model moves to the next model, the same as a 503. Calls to one model stay
+  far enough apart for that model's free-tier RPM (20s at 5 RPM, 6s at 15 RPM).
+  Concurrency is 1.
 - GEMINI_FALLBACK_MODEL is an ordered comma-separated chain. The default is
   gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash. Each is
   called once, and only after the previous model hit a daily-quota 429, a 503,
@@ -434,9 +436,12 @@ def complete(
         for model in (fallback_models or [])
         if model and model != primary_model
     ]
-    if chain and last_retry_status in RETRY_STATUSES and not last_was_timeout:
+    # A timeout uses the same chain as a 503 or a daily-quota 429.
+    enter_chain = bool(chain) and (last_was_timeout or last_retry_status in RETRY_STATUSES)
+    if enter_chain:
         previous = primary_model
         previous_status = last_retry_status
+        previous_timed_out = last_was_timeout
         for offset, model in enumerate(chain):
             invoked = invoke(model)
             if invoked is None:
@@ -450,9 +455,12 @@ def complete(
             call, latency_ms = invoked
             kind = _classify(call)
             if kind == "ok":
+                if previous_timed_out:
+                    after = f"{previous} timed out"
+                else:
+                    after = f"{previous} returned HTTP {previous_status}"
                 _record_fallback(
-                    f"Model {model} produced the graded output after {previous} "
-                    f"returned HTTP {previous_status}."
+                    f"Model {model} produced the graded output after {after}."
                 )
                 return _success(
                     model,
@@ -478,12 +486,15 @@ def complete(
                 )
             status = None if call.timed_out else _error_status(call.status or 0, call.body)
             detail = "timed out" if call.timed_out else f"HTTP {status}"
+            if previous_timed_out:
+                prior = f"{previous} timed out"
+            else:
+                prior = f"{previous} returned HTTP {previous_status}"
             _record_fallback(
-                f"Fallback model {model} was called once after {previous} "
-                f"returned HTTP {previous_status} and {detail}."
+                f"Fallback model {model} was called once after {prior} and {detail}."
             )
-            move_on = kind == "retry" and (
-                status == 503 or status == 429
+            move_on = kind == "timeout" or (
+                kind == "retry" and status in {503, 429}
             )
             if not move_on:
                 return _failure(
@@ -493,9 +504,11 @@ def complete(
                     fallback_used=True,
                 )
             previous = model
+            previous_timed_out = kind == "timeout"
             previous_status = status or previous_status
+        tail = "timed out" if previous_timed_out else f"HTTP {previous_status}"
         return _failure(
-            f"Fallback model {previous} was called once and HTTP {previous_status}.",
+            f"Fallback model {previous} was called once and {tail}.",
             model=previous,
             attempts=attempts + len(chain),
             fallback_used=True,

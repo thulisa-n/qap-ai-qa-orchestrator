@@ -109,9 +109,27 @@ def test_429_retries_and_does_not_call_fallback_when_it_recovers():
     assert seen == ["gemini-3.8-flash", "gemini-3.8-flash"]
 
 
-def test_timeout_retries_without_fallback():
+def test_timeout_retries_then_walks_the_fallback_chain():
     timeout = provider.GeminiCall(status=None, body=None, timed_out=True)
-    result, seen, sleeps = _run([timeout, timeout])
+    result, seen, sleeps = _run(
+        [timeout, timeout, timeout, _ok("from-second")],
+        fallback="gemini-3.5-flash-lite,gemini-3.1-flash-lite",
+    )
+    assert result["output"] == "from-second"
+    assert result["metadata"]["model"] == "gemini-3.1-flash-lite"
+    assert result["metadata"]["fallbackUsed"] is True
+    assert seen == [
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+    assert len(sleeps) == 1
+
+
+def test_timeout_without_a_fallback_chain_does_not_call_another_model():
+    timeout = provider.GeminiCall(status=None, body=None, timed_out=True)
+    result, seen, sleeps = _run([timeout, timeout], fallback="none")
     assert "timed out" in result["error"]
     assert "No fallback call" in result["error"]
     assert seen == ["gemini-3.8-flash", "gemini-3.8-flash"]

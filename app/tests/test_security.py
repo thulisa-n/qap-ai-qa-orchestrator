@@ -164,6 +164,26 @@ def test_playwright_guard_replaces_a_password_from_the_request():
     assert any("process.env.TEST_PASS" in note for note in guarded.notes)
 
 
+def test_playwright_guard_keeps_a_requested_behaviour_that_was_skipped():
+    generated = GeneratePlaywrightResponse.model_validate(
+        {
+            "tags": ["ui"],
+            "files": [
+                {
+                    "path": "tests/profile.spec.js",
+                    "content": "test.describe('Profile', () => {\n  test.skip('should save a profile', async () => {});\n});",
+                }
+            ],
+            "notes": [],
+        }
+    )
+    guarded = guard_playwright_credentials(generated, "The user can save a profile.")
+    content = guarded.files[0].content
+    assert "test.skip" not in content
+    assert "test('should save a profile'" in content
+    assert any("test.skip was removed" in note for note in guarded.notes)
+
+
 def test_playwright_guard_leaves_unrelated_code_unchanged():
     generated = GeneratePlaywrightResponse.model_validate(
         {
