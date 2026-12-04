@@ -110,11 +110,12 @@ jobs:
 
       - name: Run Promptfoo red team
         if: steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
+        working-directory: evals
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
           QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
-        run: npx --prefix evals promptfoo redteam run -c evals/promptfooconfig.yaml --max-concurrency 1 -o redteam-output.json
+        run: npx promptfoo redteam run -c promptfooconfig.yaml --max-concurrency 1 -o ../redteam-output.json
 
       - name: Upload red team results
         if: always() && steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
