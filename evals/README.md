@@ -12,11 +12,11 @@ The suite checks:
 
 Those caps are ceilings for Gemini 3.8 Flash, including rubric grading. Tighten them after the first measured run.
 
-The provider is `evals/gemini_eval_provider.py`. It calls `gemini-3.8-flash`. Rubrics and the red team use that same provider. Set `GEMINI_API_KEY` in the environment. Do not commit it.
+The provider is `evals/gemini_eval_provider.py`. It calls `gemini-3.5-flash-lite` unless `GEMINI_MODEL` or the provider config sets another id. Rubrics and the red team use that same provider. Set `GEMINI_API_KEY` in the environment. Do not commit it.
 
 A 429 that reports `RESOURCE_EXHAUSTED` or a per-day quota id is not retried on that model. HTTP 503, a per-minute 429, and a request timeout are retried once on the primary model, with a short backoff. A timeout then walks the fallback chain, the same as a 503. Calls to one model stay apart by that model's free-tier limit: 20 seconds for a 5 RPM model (3 requests a minute) and 6 seconds for a 15 RPM model (10 requests a minute). The eval runs at concurrency 1. Each socket waits up to 60 seconds. The sleeps and those waits together stop at 240 seconds, inside Promptfoo 0.126's 300 second Python worker timeout (`REQUEST_TIMEOUT_MS`). HTTP 400, 401, and 403 fail immediately. A normal answer is returned on the first success, so a failed assertion is not sent again.
 
-`GEMINI_FALLBACK_MODEL` is an ordered comma-separated chain. When it is unset, the chain is `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-2.5-flash`. Each model is called once, and only after the previous model returned a daily-quota 429, a 503, or a timeout, or used up its retries. Set `GEMINI_FALLBACK_MODEL=none` to skip the chain. The job summary names the model that produced each graded output.
+`GEMINI_FALLBACK_MODEL` is an ordered comma-separated chain. When it is unset, the chain is `gemini-3.1-flash-lite`, then `gemini-2.5-flash`. Each model is called once, and only after the previous model returned a daily-quota 429, a 503, or a timeout, or used up its retries. Set `GEMINI_FALLBACK_MODEL=none` to skip the chain. The job summary names the model that produced each graded output.
 
 The [Gemini models page](https://ai.google.dev/gemini-api/docs/models), checked 2026-11-30, lists `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` as current endpoints. It also lists `gemini-2.5-flash` and marks that id deprecated: from 1 December 2026 those requests route to `gemini-3.5-flash-lite`.
 

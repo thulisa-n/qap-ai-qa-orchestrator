@@ -3,9 +3,10 @@
 # Rubric grading uses the same provider. GEMINI_API_KEY is read from the
 # environment. Do not put a key in this file.
 # gemini_eval_provider.py retries a 503 or a per-minute 429 once on the primary
-# model. GEMINI_FALLBACK_MODEL is a comma-separated chain. The default is
-# gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash. Each is
-# called once after a daily-quota 429, a 503, or exhausted retries.
+# model. The default primary is gemini-3.5-flash-lite. GEMINI_FALLBACK_MODEL
+# is a comma-separated chain. The default is gemini-3.1-flash-lite, then
+# gemini-2.5-flash. Each is called once after a daily-quota 429, a 503, or
+# exhausted retries.
 # Concurrency is 1. Call spacing follows each model's RPM.
 # maxRetries: 0 keeps Promptfoo from repeating that loop.
 
@@ -22,9 +23,8 @@ providers:
   - id: file://gemini_eval_provider.py
     label: qap-gemini-flash
     config:
-      model: gemini-3.8-flash
-      # Production sends temperature 0.2. Gemini 3.8 Flash ignores sampling
-      # controls. The provider still sends the value.
+      model: gemini-3.5-flash-lite
+      # Production sends temperature 0.2. The provider still sends the value.
       temperature: 0.2
       maxOutputTokens: 4096
       maxRetries: 0

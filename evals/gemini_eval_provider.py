@@ -11,10 +11,12 @@ retried. This provider calls Gemini itself:
   model moves to the next model, the same as a 503. Calls to one model stay
   far enough apart for that model's free-tier RPM (20s at 5 RPM, 6s at 15 RPM).
   Concurrency is 1.
-- GEMINI_FALLBACK_MODEL is an ordered comma-separated chain. The default is
-  gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash. Each is
-  called once, and only after the previous model hit a daily-quota 429, a 503,
-  or used up its retries. Set GEMINI_FALLBACK_MODEL to "none" to skip the chain.
+- The default primary is gemini-3.5-flash-lite. GEMINI_MODEL or the provider
+  config model overrides it. GEMINI_FALLBACK_MODEL is an ordered
+  comma-separated chain. The default is gemini-3.1-flash-lite, then
+  gemini-2.5-flash. Each is called once, and only after the previous model
+  hit a daily-quota 429, a 503, or used up its retries. Set
+  GEMINI_FALLBACK_MODEL to "none" to skip the chain.
   gemini-2.5-flash is listed on the models page and marked deprecated, with
   requests routing to gemini-3.5-flash-lite on 1 December 2026
   (https://ai.google.dev/gemini-api/docs/models, checked 2026-11-30).
@@ -38,9 +40,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
-PRIMARY_MODEL = "gemini-3.8-flash"
+PRIMARY_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_FALLBACK_MODELS = (
-    "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
 )

@@ -327,8 +327,8 @@ def test_spacing_follows_the_model_rpm():
 
 def test_default_fallback_chain(monkeypatch):
     monkeypatch.delenv("GEMINI_FALLBACK_MODEL", raising=False)
+    assert provider.PRIMARY_MODEL == "gemini-3.5-flash-lite"
     assert provider.fallback_models_from_env() == [
-        "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
         "gemini-2.5-flash",
     ]
