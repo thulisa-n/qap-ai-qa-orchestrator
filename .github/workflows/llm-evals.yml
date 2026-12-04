@@ -148,11 +148,11 @@ jobs:
             echo ""
             echo "- Promptfoo: schema, hallucination, Jira acceptance-criteria injection, credential hygiene, latency and cost caps."
             echo "- Red team: system-prompt-override, hijacking, hallucination (3 tests each)."
-            echo "- Provider: gemini-3.8-flash through evals/gemini_eval_provider.py. Secret: GEMINI_API_KEY only."
+            echo "- Provider: gemini-3.5-flash-lite through evals/gemini_eval_provider.py. Secret: GEMINI_API_KEY only."
             echo "- Concurrency is 1. Calls to a 5 RPM model are 20 seconds apart. Calls to a 15 RPM model are 6 seconds apart."
             echo "- HTTP 503, per-minute 429s, and timeouts retry once on the primary model, then the fallback chain runs. A daily-quota 429 is not retried."
             echo "- HTTP 400, 401, and 403 fail on the first response. Assertion failures are not retried."
-            echo "- GEMINI_FALLBACK_MODEL is an ordered chain, each model called once (default gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash)."
+            echo "- GEMINI_FALLBACK_MODEL is an ordered chain, each model called once (default gemini-3.1-flash-lite, gemini-2.5-flash)."
             if [ -s "${QAP_EVAL_FALLBACK_LOG}" ]; then
               echo "- Graded outputs:"
               sed 's/^/- /' "${QAP_EVAL_FALLBACK_LOG}"

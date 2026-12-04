@@ -61,7 +61,7 @@ def test_credential_assertion_rejects_hard_coded_password():
 def test_promptfoo_config_uses_only_gemini():
     config_path = Path(__file__).resolve().parents[2] / "evals" / "promptfooconfig.yaml"
     text = config_path.read_text(encoding="utf-8")
-    assert "gemini-3.8-flash" in text
+    assert "model: gemini-3.5-flash-lite" in text
     assert "file://gemini_eval_provider.py" in text
     assert "maxRetries: 0" in text
     assert "maxConcurrency: 1" in text
