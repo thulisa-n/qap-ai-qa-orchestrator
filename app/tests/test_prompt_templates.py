@@ -37,6 +37,8 @@ def test_eval_renderer_matches_live_prompts():
     assert "process.env.TEST_USER" in playwright
     assert "process.env.TEST_PASS" in playwright
     assert "do not copy that value" in playwright
+    assert "Do not skip a behaviour" in playwright
+    assert "do not call test.skip" in playwright
     assert "Never invent selectors" in playwright
 
 

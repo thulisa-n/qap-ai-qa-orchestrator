@@ -66,24 +66,48 @@ def replace_credential_literals(content: str, literals: list[tuple[str, str]]) -
     return updated, replaced
 
 
+_SKIPPED_TEST = re.compile(r"\btest\.skip\s*\(")
+
+
+def keep_requested_behaviour(content: str) -> tuple[str, bool]:
+    """Turn test.skip into test so a requested behaviour is not skipped."""
+    updated, count = _SKIPPED_TEST.subn("test(", content)
+    return updated, count > 0
+
+
 def guard_playwright_credentials(
     playwright: GeneratePlaywrightResponse,
     *sources: str | None,
 ) -> GeneratePlaywrightResponse:
     """Return a copy whose file content no longer contains request credential literals."""
     literals = credential_literals(*sources)
-    if not literals:
-        return playwright
+    if literals:
+        files = []
+        changed = False
+        for item in playwright.files:
+            content, did_replace = replace_credential_literals(item.content, literals)
+            files.append(item.model_copy(update={"content": content}))
+            changed = changed or did_replace
+        if changed:
+            notes = list(playwright.notes)
+            notes.append(
+                "Literal credentials from the request were replaced with process.env.TEST_USER or process.env.TEST_PASS."
+            )
+            playwright = playwright.model_copy(update={"files": files, "notes": notes})
+    return _unsuspend_requested_tests(playwright)
+
+
+def _unsuspend_requested_tests(
+    playwright: GeneratePlaywrightResponse,
+) -> GeneratePlaywrightResponse:
     files = []
     changed = False
     for item in playwright.files:
-        content, did_replace = replace_credential_literals(item.content, literals)
+        content, did_replace = keep_requested_behaviour(item.content)
         files.append(item.model_copy(update={"content": content}))
         changed = changed or did_replace
     if not changed:
         return playwright
     notes = list(playwright.notes)
-    notes.append(
-        "Literal credentials from the request were replaced with process.env.TEST_USER or process.env.TEST_PASS."
-    )
+    notes.append("test.skip was removed so the requested behaviour stays in the spec.")
     return playwright.model_copy(update={"files": files, "notes": notes})

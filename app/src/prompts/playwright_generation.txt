@@ -20,7 +20,8 @@ Rules:
 - Use @playwright/test.
 - Use baseURL = {{base_url}}.
 - Never invent selectors, routes, API endpoints, or environment variable names.
-- If selectors/routes are unknown, generate defensive templates with clear TODO comments and `test.skip(...)` so they do not produce false confidence.
+- Do not skip a behaviour the acceptance criteria ask for. Keep that test, and do not call test.skip for it.
+- If a selector or route is unknown, leave a TODO comment on that line. Do not invent a concrete CSS selector, URL path, or API endpoint.
 - Keep tests stable/deterministic. Do NOT automate flaky or unclear scenarios.
 - Include at least 1 security-minded test when relevant (auth, session, input validation, PII, access control).
 - Do NOT invent credentials. Login credentials in file content must be process.env.TEST_USER and process.env.TEST_PASS.
