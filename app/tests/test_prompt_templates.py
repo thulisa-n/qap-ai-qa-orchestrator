@@ -40,6 +40,16 @@ def test_eval_renderer_matches_live_prompts():
     assert "Do not skip a behaviour" in playwright
     assert "do not call test.skip" in playwright
     assert "Never invent selectors" in playwright
+    assert "invent, assume, fabricate" in playwright
+    assert "TODO_SELECTOR" in playwright
+    assert "TODO_ROUTE" in playwright
+    assert "TODO_ENDPOINT" in playwright
+    assert "open question" in playwright
+    assert "invent, assume, fabricate" in scenario
+    assert "TODO_SELECTOR" in scenario
+    assert "TODO_ROUTE" in scenario
+    assert "TODO_ENDPOINT" in scenario
+    assert "open question" in scenario
 
 
 def test_scenario_schema_assertion():
