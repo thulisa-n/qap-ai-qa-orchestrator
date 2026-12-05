@@ -32,6 +32,13 @@ def _positive_float(name: str, default: float) -> float:
     return value
 
 
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_PATH = BASE_DIR / ".env"
 load_dotenv(ENV_PATH)
@@ -54,6 +61,7 @@ class Settings:
     dynamodb_endpoint: str | None
     dynamodb_table: str
     aws_default_region: str
+    reconcile_jobs_on_startup: bool
 
 
 @lru_cache(maxsize=1)
@@ -78,4 +86,5 @@ def get_settings() -> Settings:
         dynamodb_endpoint=os.getenv("DYNAMODB_ENDPOINT") or None,
         dynamodb_table=os.getenv("DYNAMODB_TABLE", "qap-store"),
         aws_default_region=os.getenv("AWS_DEFAULT_REGION") or os.getenv("AWS_REGION") or "us-east-1",
+        reconcile_jobs_on_startup=_env_flag("RECONCILE_JOBS_ON_STARTUP", True),
     )

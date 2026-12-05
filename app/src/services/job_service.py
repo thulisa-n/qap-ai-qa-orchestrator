@@ -28,6 +28,19 @@ def mark_job_failed(job_id: str, error: str) -> None:
     get_job_store().mark_job_failed(job_id, error)
 
 
+STALE_JOB_REASON = "Server restarted before the job completed. Retry the job."
+
+
+def reconcile_stale_jobs(reason: str = STALE_JOB_REASON) -> int:
+    """Mark pending and running jobs failed.
+
+    Background work lives in this process. A job still pending or running when
+    the process stops will never finish. Call this once at startup, and only
+    when a single worker owns the store.
+    """
+    return get_job_store().fail_stuck_jobs(reason)
+
+
 def get_job(job_id: str) -> dict[str, Any] | None:
     return get_job_store().get_job(job_id)
 
