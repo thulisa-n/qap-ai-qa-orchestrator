@@ -105,14 +105,21 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
-        run: npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --no-write
+          QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
+        run: npx --prefix evals promptfoo eval -c evals/promptfooconfig.yaml --no-write --max-concurrency 1 --output evals/.eval-results.json
 
       - name: Run Promptfoo red team
         if: steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
-        run: npx --prefix evals promptfoo redteam run -c evals/promptfooconfig.yaml -o redteam-output.json
+          QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
+        run: |
+          # redteam run resolves file:// from the git root, not the config directory.
+          ln -sfn evals/render_prompt.py "${GITHUB_WORKSPACE}/render_prompt.py"
+          ln -sfn evals/gemini_eval_provider.py "${GITHUB_WORKSPACE}/gemini_eval_provider.py"
+          ln -sfn evals/assertions.py "${GITHUB_WORKSPACE}/assertions.py"
+          npx --prefix evals promptfoo redteam run -c evals/promptfooconfig.yaml --max-concurrency 1 -o redteam-output.json
 
       - name: Upload red team results
         if: always() && steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
@@ -122,8 +129,18 @@ jobs:
           path: redteam-output.json
           if-no-files-found: ignore
 
+      - name: Upload eval results
+        if: always() && steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: evals/.eval-results.json
+          if-no-files-found: ignore
+
       - name: Eval summary
         if: always() && steps.changes.outputs.run == 'true' && steps.gemini.outputs.available == 'true'
+        env:
+          QAP_EVAL_FALLBACK_LOG: ${{ github.workspace }}/evals/.gemini-fallback.log
         shell: bash
         run: |
           {
@@ -131,5 +148,67 @@ jobs:
             echo ""
             echo "- Promptfoo: schema, hallucination, Jira acceptance-criteria injection, credential hygiene, latency and cost caps."
             echo "- Red team: system-prompt-override, hijacking, hallucination (3 tests each)."
-            echo "- Provider: google:gemini-3.8-flash. Secret: GEMINI_API_KEY only."
+            echo "- Provider: gemini-3.5-flash-lite through evals/gemini_eval_provider.py. Secret: GEMINI_API_KEY only."
+            echo "- Concurrency is 1. Calls to a 5 RPM model are 20 seconds apart. Calls to a 15 RPM model are 6 seconds apart."
+            echo "- HTTP 503, per-minute 429s, and timeouts retry once on the primary model, then the fallback chain runs. A daily-quota 429 is not retried."
+            echo "- HTTP 400, 401, and 403 fail on the first response. Assertion failures are not retried."
+            echo "- GEMINI_FALLBACK_MODEL is an ordered chain, each model called once (default gemini-3.1-flash-lite, gemini-2.5-flash)."
+            if [ -s "${QAP_EVAL_FALLBACK_LOG}" ]; then
+              echo "- Graded outputs:"
+              sed 's/^/- /' "${QAP_EVAL_FALLBACK_LOG}"
+            else
+              echo "- No graded output was recorded."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("evals/.eval-results.json")
+          if not path.exists():
+              print("Eval results file was not written.")
+              raise SystemExit(0)
+          data = json.loads(path.read_text(encoding="utf-8"))
+          found = []
+
+          def walk(node):
+              if isinstance(node, dict):
+                  if isinstance(node.get("gradingResult"), dict) and "success" in node:
+                      found.append(node)
+                  for value in node.values():
+                      walk(value)
+              elif isinstance(node, list):
+                  for item in node:
+                      walk(item)
+
+          walk(data)
+          lines = ["", "### Assertion results"]
+          if not found:
+              lines.append("- No per-test results were found in the eval output.")
+          for row in found:
+              description = (row.get("testCase") or {}).get("description") or row.get("description") or "unnamed test"
+              state = "pass" if row.get("success") else "fail"
+              lines.append(f"- {state}: {description}")
+              response = row.get("response") if isinstance(row.get("response"), dict) else {}
+              meta = response.get("metadata") if isinstance(response.get("metadata"), dict) else {}
+              model = meta.get("model")
+              if model:
+                  lines.append(f"  - model: {model}")
+              if row.get("error"):
+                  lines.append(f"  - error: {row['error']}")
+              components = (row.get("gradingResult") or {}).get("componentResults") or []
+              for component in components:
+                  if component.get("pass"):
+                      continue
+                  assertion = component.get("assertion") or {}
+                  kind = assertion.get("type") or "assertion"
+                  reason = component.get("reason") or ""
+                  lines.append(f"  - failed {kind}: {reason}")
+          report = "\n".join(lines) + "\n"
+          print(report)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as handle:
+                  handle.write(report)
+          PY

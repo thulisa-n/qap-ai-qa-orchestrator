@@ -20,6 +20,8 @@ package-lock.json
 .promptfoo/
 redteam-output.json
 redteam.yaml
+evals/.gemini-fallback.log
+evals/.eval-results.json
 .ai-inventory.md
 .ai-surface-baseline.json
 
