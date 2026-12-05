@@ -72,9 +72,12 @@ app/src/
 - Returns auditable gate decisions and policy violations for Jira comments/API responses.
 
 ### `services/*.py` (integration boundary)
-- `llm_service.py`: prompt builders load `app/src/prompts/` and wrap the Gemini call. The Promptfoo gate renders those same builders.
+- `llm_service.py`: prompt builders load `app/src/prompts/` and wrap the Gemini call. The Promptfoo gate renders those same builders. A full QA job keeps a usage budget (`QAP_MAX_MODEL_TURNS` default 12, `QAP_MAX_ESTIMATED_COST_USD` default 1) and records `llmUsage` on the trace. Prices are `GEMINI_TOKEN_PRICES_USD_PER_MILLION`. Spoofed delimiter tags in ticket text are neutralised before the prompt wraps that text. Closed-loop failure reports use `wrap_untrusted`.
 - Also contains critic prompt construction for artifact quality validation.
 - Also includes feedback-analysis prompt construction for failed test triage.
+- `credential_guard.py`: strips request-supplied credential literals from generated Playwright files.
+- `invention_guard.py`: replaces invented selectors, routes, and endpoints with `TODO_SELECTOR`, `TODO_ROUTE`, `TODO_ENDPOINT`, or `TODO_VALUE`.
+- `redaction_service.py`: redacts sensitive markers before prompts and outbound Jira text.
 - `jira_service.py`: Jira auth, ADF formatting, issue/comment API calls with retry.
 - `file_service.py`: Playwright file write behavior.
 - `job_service.py`: stable function wrappers over `stores/`. The default backend is SQLite (`JOB_STORE_BACKEND=sqlite`, `JOB_DB_PATH`, default `app/.data/jobs.db`). `JOB_STORE_BACKEND=dynamodb` uses DynamoDB Local when `DYNAMODB_ENDPOINT` is set, and refuses to start when that endpoint is missing.
