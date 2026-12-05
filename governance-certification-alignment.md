@@ -43,9 +43,9 @@ These are practical "hard rules" you can encode in org policy and CI gates.
   - Block automation when critic acceptability is false.
 
 - **Rule G3 - Human override auditing**
-  - `proceed-anyway` requires justification text.
-  - Persist approver identity and timestamp.
-  - Post Jira audit comment with override reason.
+  - `proceed-anyway` accepts an optional `reason` and `approvedBy`. If they are omitted, the audit comment stores `No reason provided` and `unknown`.
+  - When they are sent, persist approver identity and timestamp.
+  - Post a Jira audit comment with the override reason.
 
 - **Rule G4 - Retry guardrails**
   - Max heal attempts: 3.
