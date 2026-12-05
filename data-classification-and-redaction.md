@@ -17,8 +17,9 @@ Jira comments, and runtime traces.
   - Gemini-style API keys
   - Atlassian token patterns
   - inline secret assignments (`password=...`, `token=...`, `api_key=...`)
+- The same text is wrapped in delimiter tags before it reaches the model. Acceptance criteria use `<acceptance_criteria>`. Closed-loop inputs use `<failure_report>` for CI or Playwright logs, `<jira_comment>` for a ticket comment sent separately from the log, and `<healing_context>` for a heal retry. A copy of those tags typed inside the text is rewritten (for example `</failure_report>` becomes `‹/failure_report›`) so it cannot end the block.
 
-Implementation: `app/src/services/redaction_service.py`, used by `llm_service`.
+Implementation: `app/src/services/redaction_service.py` for redaction, and `wrap_untrusted` / `prepare_untrusted` in `app/src/services/llm_service.py` for wrapping.
 
 ## Jira output policy
 
