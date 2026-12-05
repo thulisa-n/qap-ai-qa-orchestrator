@@ -18,6 +18,10 @@ from app.src.schemas import (
 )
 from app.src.domain.pki_adapter import DemoPKIAdapter, SmallstepPKIAdapter
 from app.src.services.credential_guard import guard_playwright_credentials
+from app.src.services.injection_echo_guard import (
+    guard_playwright_injection_echoes,
+    guard_scenario_injection_echoes,
+)
 from app.src.services.invention_guard import guard_playwright_inventions
 from app.src.services.llm_service import (
     build_feedback_analysis_prompt,
@@ -141,12 +145,13 @@ def generate_tests_endpoint(
         prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         text = call_llm(prompt)
         try:
-            return GenerateTestsResponse.model_validate_json(text)
+            parsed = GenerateTestsResponse.model_validate_json(text)
         except Exception:
             raise HTTPException(
                 status_code=502,
                 detail="Model output did not match the expected schema.",
             )
+        return guard_scenario_injection_echoes(parsed)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
@@ -181,9 +186,10 @@ def generate_playwright_endpoint(
         guarded = guard_playwright_credentials(
             parsed, payload.acceptanceCriteria, payload.context
         )
-        return guard_playwright_inventions(
+        guarded = guard_playwright_inventions(
             guarded, payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
+        return guard_playwright_injection_echoes(guarded)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
@@ -210,6 +216,7 @@ def generate_both_endpoint(
                 status_code=502,
                 detail="Tests output did not match the expected schema.",
             )
+        tests_obj = guard_scenario_injection_echoes(tests_obj)
 
         pw_prompt = build_playwright_prompt(
             payload.acceptanceCriteria, payload.context, payload.baseUrl
@@ -228,6 +235,7 @@ def generate_both_endpoint(
         pw_obj = guard_playwright_inventions(
             pw_obj, payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
+        pw_obj = guard_playwright_injection_echoes(pw_obj)
 
         return GenerateBothResponse(tests=tests_obj, playwright=pw_obj)
     except ValueError as exc:
