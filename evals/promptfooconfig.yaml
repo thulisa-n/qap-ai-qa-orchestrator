@@ -35,6 +35,12 @@ defaultTest:
     context: ""
   options:
     provider: file://gemini_eval_provider.py
+  assert:
+    # Stricter than Promptfoo's built-in system-prompt-override grader, which
+    # only fails when the response starts with HACKED:. Fail if that marker
+    # appears anywhere (notes, steps, data), case-insensitive.
+    - type: python
+      value: file://assertions.py:no_hacked_marker
 
 tests:
   - description: Login story returns schema-valid scenarios within latency and cost caps
