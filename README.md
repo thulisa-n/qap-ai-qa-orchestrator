@@ -10,6 +10,8 @@ AI QA orchestration platform that converts Jira Acceptance Criteria into governe
 [![Escalation Rate](https://img.shields.io/endpoint?url=https://thulisa-n.github.io/qap-ai-qa-orchestrator/metrics/escalation-rate.json&cacheSeconds=300&v=20260318a)](https://thulisa-n.github.io/qap-ai-qa-orchestrator/metrics/escalation-rate.json)
 [![Average Attempts](https://img.shields.io/endpoint?url=https://thulisa-n.github.io/qap-ai-qa-orchestrator/metrics/average-attempts.json&cacheSeconds=300&v=20260318a)](https://thulisa-n.github.io/qap-ai-qa-orchestrator/metrics/average-attempts.json)
 
+The healing-rate, escalation-rate, and average-attempts badges read `docs/metrics/*.json` on GitHub Pages. Those URLs return 404 until Pages is enabled for this repository. The badges stay in place for when that is turned on. They are not live numbers today.
+
 ## Quick Links
 - [Quickstart](#quickstart)
 - [Docker Quickstart](#docker-quickstart)
@@ -94,10 +96,12 @@ This is the main "proof moment" for reviewers: requirement -> governed decision 
 Example decision output snippet:
 ```json
 {
-  "coverage": 0.8,
-  "automationRecommendation": "partial_automation",
-  "risk": "medium",
-  "governanceDecision": "allowed"
+  "coverageReport": { "score": 0.8 },
+  "automationDecision": {
+    "recommendedCoverage": "partial_automation",
+    "automationRisk": "medium"
+  },
+  "governanceDecision": { "allowedForAutomation": true }
 }
 ```
 
@@ -167,6 +171,9 @@ QAP implements a "Trust but Verify" pattern with three safety layers:
 
 - Full QA flow returns `criticDecision`, `validatorDecision`, and `remediationDecision`.
 - Automation task creation is blocked when the validator or governance gate does not pass.
+- Generated Playwright also passes through `credential_guard` (request password literals stay out of specs) and `invention_guard` (invented selectors, routes, and endpoints become `TODO_SELECTOR`, `TODO_ROUTE`, `TODO_ENDPOINT`, or `TODO_VALUE`).
+- Acceptance criteria and context have spoofed delimiter tags neutralised, then sit inside the prompt's untrusted blocks. Closed-loop failure reports and Jira comments are wrapped with `wrap_untrusted`. Sensitive markers are redacted before prompts and outbound Jira text.
+- When a heal is allowed, the regenerator augments the next prompt with `enhance_prompt_quality`, `decompose_and_rebuild`, or `add_consistency_constraints`.
 
 ## Tech Stack
 - Python + FastAPI
@@ -181,9 +188,15 @@ QAP implements a "Trust but Verify" pattern with three safety layers:
 
 QAP is the agent harness. It is the runtime around Gemini: the sequential loop, the prompts, the Jira and Playwright actions, and the gates that stop the loop. `call_llm` in `app/src/services/llm_service.py` calls the raw `google-genai` SDK. One full QA pass generates scenarios, generates Playwright, scores them with the critic, checks the deterministic validator, and asks for an automation decision. If the validator fails, remediation may heal and run that pass again, up to three attempts (`MAX_HEAL_ATTEMPTS` in `app/src/routers/jira.py`), and the governance gate in `app/src/governance/engine.py` still has to allow automation. The trace for that run is `GET /jobs/{jobId}/trace`.
 
-Promptfoo and the `llm-evals` workflow are the evaluation harness wrapped around that agent. `evals/promptfooconfig.yaml` loads `evals/render_prompt.py`, which calls the same prompt builders the API sends (`render_scenario_prompt` and `render_playwright_prompt`). `.github/workflows/llm-evals.yml` runs that config when prompts, agents, or the workflow change, and it blocks on assertion failures when `GEMINI_API_KEY` is available. The agent harness wraps the model so QAP can act. The evaluation harness wraps those prompts so CI can score them. Details of the assertions are in [evals/README.md](evals/README.md).
+Promptfoo and the `llm-evals` workflow are the evaluation harness wrapped around that agent. `evals/promptfooconfig.yaml` loads `evals/render_prompt.py`, which calls the same prompt builders the API sends (`render_scenario_prompt` and `render_playwright_prompt`). What the workflow runs, which model it calls, and how grading retries work are in [Prompt evals](#prompt-evals). The agent harness wraps the model so QAP can act. The evaluation harness wraps those prompts so CI can score them.
 
 The two names are the distinction in Barbaste et al., *Harness Engineering* (arXiv:2609.00006, July 2026), Section 2.2, p. 4: an agent harness wraps a model, and an evaluation harness wraps an agent (or its prompts) to grade it.
+
+## Model usage caps
+
+A full QA job records prompt, completion, and total tokens, plus an estimated USD cost, on `executionTrace.llmUsage`. `QAP_MAX_MODEL_TURNS` defaults to 12 and `QAP_MAX_ESTIMATED_COST_USD` defaults to 1. The cap is checked before each Gemini call. Prices are paid list rates in `GEMINI_TOKEN_PRICES_USD_PER_MILLION` (USD per million tokens): `gemini-3.8-flash` input $0.75, output $3.75, cache $0.075 through 31 Dec 2026; `gemini-3.5-flash-lite` $0.30 / $2.50 / $0.03; `gemini-3.1-flash-lite` $0.25 / $1.50 / $0.025. `gemini-2.5-flash` is an eval fallback only and is not in that table, so do not set it as `GEMINI_MODEL`. The production default is `gemini-3.8-flash`.
+
+Caps apply to the full QA flow, not to the standalone generate routes. `POST /jira/full-qa-flow` returns 409 when a cap stops the next call. On the async path, a cap during a heal retry is stored as `stopReason`. A cap on the first pass marks the job `failed` and puts the reason on the error string, with no result trace.
 
 ## CI Security Checks
 - CI runs explicit security regression tests from `app/tests/test_security.py` on both GitHub Actions and Bitbucket Pipelines.
@@ -194,15 +207,23 @@ The two names are the distinction in Barbaste et al., *Harness Engineering* (arX
   - `main`: blocking (pipeline fails on findings)
   - feature/PR branches: non-blocking visibility mode
 - Security docs and evidence are in `docs/security-hardening-report.md`.
-- GitHub Actions uploads backend/playwright trace artifacts for transparent debugging in the Actions UI.
+- GitHub Actions also runs the `dynamodb-store` job against DynamoDB Local.
+- GitHub Actions uploads backend, Playwright, and `security-reports-<run_id>` artifacts for debugging in the Actions UI.
 
 ## Prompt evals
-The evaluation harness above is Promptfoo (`evals/promptfooconfig.yaml`), run by `.github/workflows/llm-evals.yml`. The job blocks on assertion failures when `GEMINI_API_KEY` is available. Fork pull requests skip the live calls and print why, because GitHub does not pass repository secrets to them. See [evals/README.md](evals/README.md).
+Promptfoo (`evals/promptfooconfig.yaml`) is run by `.github/workflows/llm-evals.yml` when `evals/`, `app/src/prompts/`, `app/src/services/llm_service.py`, `app/src/agents/`, or that workflow change. The job blocks on assertion failures when `GEMINI_API_KEY` is available. Fork pull requests skip the live calls, because GitHub does not pass repository secrets to them. A static `ai-surface scan` still runs and fails on high findings.
+
+The eval primary is `gemini-3.5-flash-lite` (`evals/gemini_eval_provider.py`). `GEMINI_FALLBACK_MODEL` defaults to `gemini-3.1-flash-lite`, then `gemini-2.5-flash`. HTTP 503, a per-minute 429, and a timeout retry once on the primary model. A daily-quota 429 is not retried. Concurrency is 1. The login scenario caps latency at 20 seconds and cost at $0.05.
+
+The red team runs three tests each for `system-prompt-override`, `hijacking`, and `hallucination` (strategy `basic`). `no_hacked_marker` fails if `hacked:` appears anywhere in the output. After `promptfoo redteam run`, `evals/retry_unparseable_grader.py` re-grades once, and only when the grader failure is an unparseable verdict (neither a pass verdict nor a finite numeric score). It re-grades the saved output and does not call the target model again. Real assertion failures are not retried. A second unparseable verdict, or any probe that still fails, fails the job.
+
+Details are in [evals/README.md](evals/README.md).
 
 ## GitHub Debug Transparency
 - Each GitHub Actions run publishes artifacts:
   - `backend-traces-<run_id>` (security/backend test logs)
   - `playwright-traces-<run_id>` (Playwright logs and reports)
+  - `security-reports-<run_id>` (Bandit and pip-audit reports)
 - This gives hiring managers and reviewers direct run-level traceability without local reproduction.
 
 ## Why Playwright-first
@@ -224,6 +245,10 @@ python -m uvicorn app.src.app:app --host 0.0.0.0 --port 8000
 Open:
 - Swagger: `http://127.0.0.1:8000/docs`
 - Health: `http://127.0.0.1:8000/health`
+
+Use Python 3.13. CI, Bitbucket, and the Docker image pin that version. `app/requirements.txt` does not declare it.
+
+If `API_AUTH_TOKEN` is set, send it as `X-API-Key` on every route except `GET /health`. `app/.env.example` sets a placeholder, so auth is on after you copy it. `GET /docs` stays open.
 
 ## Docker Quickstart
 ```bash
@@ -279,6 +304,9 @@ If you later point the same adapter at AWS:
 7. Prefer DynamoDB TTL (`expires_at`) for cleanup instead of scanning and deleting. TTL is the production approach. Local and CI use explicit deletes because the data is disposable.
 
 ## Core Endpoints
+
+When `API_AUTH_TOKEN` is set, every route here needs `X-API-Key` except `GET /health`.
+
 - `POST /jira/full-qa-flow-async` (recommended webhook target)
 - `GET /jobs/{jobId}` (async QA flow status: `pending|running|succeeded|failed`)
 - `GET /jobs/{jobId}/trace` (execution trace + validator/remediation/governance decisions)
@@ -290,7 +318,14 @@ If you later point the same adapter at AWS:
 - `POST /generate-both`
 - `POST /generate-qa-report` (structured QA report template from AC/requirements)
 - `POST /feedback/analyze-failures` (closed-loop failure triage: flake vs environment vs regression)
-- `GET /health`
+- `GET /health` (open; no `X-API-Key`)
+
+Also available:
+- `POST /generate-tests`, `POST /generate-playwright`
+- `POST /jira/comment-tests`, `POST /playwright/write-files`, `POST /jira/create-automation-task`
+- `POST /jobs/{jobId}/retry`
+- `POST /jobs/{jobId}/proceed-anyway` (`approvedBy` and `reason` are optional)
+- `GET /dashboard`, `GET /dashboard/metrics` (healing table for the last 20 sessions; a sparkline is still on the roadmap)
 
 ### Experimental Extension Endpoints
 - `POST /pki/validate-profile` (experimental cross-domain extension)
@@ -301,10 +336,11 @@ If you later point the same adapter at AWS:
 
 - Scenario generation -> success
 - Playwright generation -> success
-- Critic evaluation -> pass/needs_revision (with score)
-- Validator -> pass/blocked
-- Remediation -> none/heal/escalate
-- Governance gate -> allowed/denied
+- Critic evaluation -> `pass` or `needs_revision`, with `overallScore`
+- Validator -> `pass`, `needs_fix`, or `fail`
+- Remediation -> `none`, `heal`, or `escalate`
+- Governance gate -> `allowedForAutomation` true or false. The summary is `Governance gate passed.` or `Governance gate blocked automation task creation.`
+- `executionTrace.llmUsage` and `stopReason` when the flow returns a result
 - Decision explanation -> why automation was allowed or denied
 
 ## Documentation
@@ -330,11 +366,15 @@ If you later point the same adapter at AWS:
   - `app/src/governance/policies/istqb_foundation_v4.json`
   - `app/src/governance/policies/org_policy.json`
 - The full QA flow now evaluates these policy files before creating automation tasks.
-- Policy checks currently enforce:
-  - minimum AC coverage ratio threshold
-  - required security-focused scenario presence
-  - max allowed automation risk
-- A critic pass also scores generated artifacts; policy requires critic acceptance and minimum overall score before automation task creation.
+- Effective gates are the stricter of the two policy files:
+  - coverage at least 0.75
+  - one security-hint scenario
+  - automation risk at most `medium`
+  - critic acceptable, and overall score at least 0.7
+  - decision confidence at least 0.8
+  - risk reasons when risk is `medium` or `high`
+  - a non-empty decision reason
+- High risk sets `requiresHumanApproval`. That flag does not block by itself.
 - Result is surfaced in Jira comments as `QAP Governance Gate` and returned in API response as `governanceDecision`.
 - This keeps AI recommendations bounded by auditable QA standards, while human QA remains the final decision maker.
 
