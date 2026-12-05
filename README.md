@@ -263,6 +263,11 @@ Open:
 Notes:
 - Async job tracking is persisted in SQLite at `JOB_DB_PATH` (default: `app/.data/jobs.db`). `JOB_STORE_BACKEND` defaults to `sqlite`.
 - In Docker, job data is persisted via the `qap_job_data` volume.
+- On startup, jobs left `pending` or `running` are marked `failed` (`RECONCILE_JOBS_ON_STARTUP`, default true). That assumes a single worker. Set it false when several workers share one job store.
+
+## Local demo without a public URL
+
+`scripts/run_in_progress.py` reads Jira issues in `In Progress` and calls `POST /jira/full-qa-flow-async` on `http://127.0.0.1:8000`. It sends `X-API-Key` from `API_AUTH_TOKEN` and does not hardcode credentials. `--dry-run` lists issues only. Seen jobs are recorded in `app/.data/processed_issues.json`.
 
 ## DynamoDB Local
 

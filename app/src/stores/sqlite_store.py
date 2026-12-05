@@ -146,6 +146,21 @@ class SqliteJobStore:
                 )
                 conn.commit()
 
+    def fail_stuck_jobs(self, reason: str) -> int:
+        db_path = self._ensure_db()
+        with _LOCK:
+            with sqlite3.connect(db_path) as conn:
+                cursor = conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = ?, completed_at = ?, error = ?
+                    WHERE status IN ('pending', 'running')
+                    """,
+                    ("failed", utc_now_iso(), reason),
+                )
+                conn.commit()
+                return int(cursor.rowcount)
+
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         db_path = self._ensure_db()
         with _LOCK:
