@@ -1,0 +1,28 @@
+# Secret scan for QAP. The CI job installs the free gitleaks CLI (no licence key):
+#   gitleaks detect --source . --config .gitleaks.toml --redact
+title = "QAP gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholders, the public the-internet demo password, and DynamoDB Local dummy keys."
+regexTarget = "line"
+regexes = [
+  '''your_key_here''',
+  '''your_token''',
+  '''replace_with_long_random_token''',
+  '''your-api-auth-token''',
+  '''your-api-key''',
+  '''GEMINI_TEST_KEY_ABC123''',
+  '''ATLASSIAN_TEST_TOKEN_ABC123''',
+  '''SuperSecretPassword!''',
+  '''AWS_ACCESS_KEY_ID=local''',
+  '''AWS_SECRET_ACCESS_KEY=local''',
+]
+
+[[allowlists]]
+description = "Historical test fixture commit. Those strings are gone from the tree. Do not copy them into new commits."
+commits = [
+  "c20ccd43a936471611343c6a1a76b6539301d974",
+]

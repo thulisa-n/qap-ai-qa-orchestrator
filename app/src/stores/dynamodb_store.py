@@ -102,6 +102,20 @@ class DynamoDbJobStore:
             },
         )
 
+    def fail_stuck_jobs(self, reason: str) -> int:
+        job_ids: list[str] = []
+        for status in ("pending", "running"):
+            items = self._query_all(
+                IndexName="GSI1",
+                KeyConditionExpression=Key("gsi1pk").eq(f"STATUS#{status}"),
+            )
+            for item in items:
+                job_id = item.get("job_id") or str(item["pk"]).removeprefix("JOB#")
+                job_ids.append(str(job_id))
+        for job_id in job_ids:
+            self.mark_job_failed(job_id, reason)
+        return len(job_ids)
+
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         response = self._table.get_item(Key={"pk": f"JOB#{job_id}", "sk": "METADATA"})
         item = response.get("Item")
