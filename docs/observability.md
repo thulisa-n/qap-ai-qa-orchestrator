@@ -13,6 +13,7 @@ QAP orchestrates Jira webhooks, AI generation, and file output. When something f
 - Async flow endpoint avoids webhook timeout pressure.
 - Async flow now returns a `jobId`, with status visibility via `GET /jobs/{jobId}`.
 - GitHub Actions uploads backend and Playwright execution trace artifacts for run-level debugging.
+- `call_llm` records prompt, completion, and total tokens from the Gemini response, plus an estimated USD cost. A full QA job applies two caps beside the three-attempt heal cap: `QAP_MAX_MODEL_TURNS` (default 12) and `QAP_MAX_ESTIMATED_COST_USD` (default 1). The job trace includes `llmUsage` and `stopReason`. Prices live in `GEMINI_TOKEN_PRICES_USD_PER_MILLION` in `app/src/services/llm_service.py`, taken from the Gemini Developer API pricing page. Usage stays on the job trace; there is no telemetry exporter.
 
 ## Gaps to close for production readiness
 - No structured logs with correlation IDs.
