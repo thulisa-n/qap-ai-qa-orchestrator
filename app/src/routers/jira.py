@@ -26,6 +26,10 @@ from app.src.schemas import (
 )
 from app.src.services.credential_guard import guard_playwright_credentials
 from app.src.services.file_service import write_playwright_files
+from app.src.services.injection_echo_guard import (
+    guard_playwright_injection_echoes,
+    guard_scenario_injection_echoes,
+)
 from app.src.services.invention_guard import guard_playwright_inventions
 from app.src.services.job_service import (
     cleanup_jobs,
@@ -349,7 +353,9 @@ def _run_generation_and_gates(
 
     tests_prompt = build_tests_prompt(payload.acceptanceCriteria, effective_context)
     tests_text = call_llm(tests_prompt)
-    tests = GenerateTestsResponse.model_validate_json(tests_text)
+    tests = guard_scenario_injection_echoes(
+        GenerateTestsResponse.model_validate_json(tests_text)
+    )
     coverage_report = _analyze_coverage(payload.acceptanceCriteria, tests)
 
     pw_prompt = build_playwright_prompt(
@@ -367,6 +373,7 @@ def _run_generation_and_gates(
         effective_context,
         payload.baseUrl,
     )
+    playwright = guard_playwright_injection_echoes(playwright)
 
     critic_decision = run_artifact_critic(
         acceptance_criteria=payload.acceptanceCriteria,
@@ -686,7 +693,9 @@ def jira_comment_tests_endpoint(
     try:
         prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         text = call_llm(prompt)
-        tests = GenerateTestsResponse.model_validate_json(text)
+        tests = guard_scenario_injection_echoes(
+            GenerateTestsResponse.model_validate_json(text)
+        )
 
         comment = format_tests_for_jira(tests)
         jira_add_comment(payload.issueKey, comment)
@@ -714,6 +723,7 @@ def playwright_write_files_endpoint(
         pw = guard_playwright_inventions(
             pw, payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
+        pw = guard_playwright_injection_echoes(pw)
         created = write_playwright_files(pw.files)
         return {
             "message": "Playwright tests written successfully",
@@ -734,7 +744,9 @@ def jira_create_automation_task_endpoint(
     try:
         tests_prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         tests_text = call_llm(tests_prompt)
-        tests = GenerateTestsResponse.model_validate_json(tests_text)
+        tests = guard_scenario_injection_echoes(
+            GenerateTestsResponse.model_validate_json(tests_text)
+        )
 
         pw_prompt = build_playwright_prompt(
             payload.acceptanceCriteria, payload.context, payload.baseUrl
@@ -748,6 +760,7 @@ def jira_create_automation_task_endpoint(
         pw = guard_playwright_inventions(
             pw, payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
+        pw = guard_playwright_injection_echoes(pw)
 
         description_lines = []
         description_lines.append("AI Generated Test Scenarios")
