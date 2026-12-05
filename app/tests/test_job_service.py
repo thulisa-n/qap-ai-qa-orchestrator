@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.src.services.job_service import (
+    STALE_JOB_REASON,
     cleanup_jobs,
     create_job,
     get_job,
@@ -15,6 +16,7 @@ from app.src.services.job_service import (
     mark_job_failed,
     mark_job_running,
     mark_job_succeeded,
+    reconcile_stale_jobs,
     update_job_result,
     upsert_healing_sessions,
 )
@@ -274,3 +276,26 @@ def test_cleanup_jobs_drops_old_rows(monkeypatch, tmp_path, job_backend):
     assert get_job("old-job") is None
     assert get_job("new-job") is not None
     assert list_healing_sessions(issue_key="QAP-OLD") == []
+
+
+@pytest.mark.parametrize("job_backend", BACKENDS, indirect=True)
+def test_reconcile_stale_jobs_fails_pending_and_running(monkeypatch, tmp_path, job_backend):
+    monkeypatch.setenv("JOB_DB_PATH", str(tmp_path / "jobs.db"))
+    get_settings.cache_clear()
+
+    create_job(job_id="pending-job", issue_key="QAP-1")
+    create_job(job_id="running-job", issue_key="QAP-2")
+    mark_job_running("running-job")
+    create_job(job_id="done-job", issue_key="QAP-3")
+    mark_job_succeeded("done-job", {"status": "ok"})
+
+    changed = reconcile_stale_jobs()
+    assert changed == 2
+    pending = get_job("pending-job")
+    running = get_job("running-job")
+    done = get_job("done-job")
+    assert pending is not None and pending["status"] == "failed"
+    assert pending["error"] == STALE_JOB_REASON
+    assert running is not None and running["status"] == "failed"
+    assert running["error"] == STALE_JOB_REASON
+    assert done is not None and done["status"] == "succeeded"
