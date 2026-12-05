@@ -17,6 +17,8 @@ from app.src.schemas import (
     PKIProfileValidationResponse,
 )
 from app.src.domain.pki_adapter import DemoPKIAdapter, SmallstepPKIAdapter
+from app.src.services.credential_guard import guard_playwright_credentials
+from app.src.services.invention_guard import guard_playwright_inventions
 from app.src.services.llm_service import (
     build_feedback_analysis_prompt,
     build_qa_report_prompt,
@@ -170,12 +172,18 @@ def generate_playwright_endpoint(
         )
         text = call_llm(prompt)
         try:
-            return GeneratePlaywrightResponse.model_validate_json(text)
+            parsed = GeneratePlaywrightResponse.model_validate_json(text)
         except Exception:
             raise HTTPException(
                 status_code=502,
                 detail="Model output did not match the expected schema.",
             )
+        guarded = guard_playwright_credentials(
+            parsed, payload.acceptanceCriteria, payload.context
+        )
+        return guard_playwright_inventions(
+            guarded, payload.acceptanceCriteria, payload.context, payload.baseUrl
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
@@ -214,6 +222,12 @@ def generate_both_endpoint(
                 status_code=502,
                 detail="Playwright output did not match the expected schema.",
             )
+        pw_obj = guard_playwright_credentials(
+            pw_obj, payload.acceptanceCriteria, payload.context
+        )
+        pw_obj = guard_playwright_inventions(
+            pw_obj, payload.acceptanceCriteria, payload.context, payload.baseUrl
+        )
 
         return GenerateBothResponse(tests=tests_obj, playwright=pw_obj)
     except ValueError as exc:
