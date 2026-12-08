@@ -32,6 +32,14 @@ jobs:
             BASE="${{ github.event.before }}"
           fi
           if [ -z "${BASE}" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "Base commit is empty or the all-zero SHA. Running Gemini evals."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # fetch-depth 0 still omits a before SHA that a history rewrite removed.
+          # A shallow checkout can miss it for the same reason: the object is not local.
+          if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "Base commit ${BASE} is not in this checkout (history rewrite or shallow fetch). Running Gemini evals."
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
