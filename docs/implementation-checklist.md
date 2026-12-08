@@ -39,8 +39,7 @@ Use this as the working execution plan for daily progress.
 - [x] Add API endpoint for healing sessions:
   - `GET /healing/sessions`
   - optional filters: `issueKey`, `status`, `strategy`, `limit`.
-- [x] Add GitHub Pages metrics output (`docs/metrics/*.json`) from CI runs.
-- [x] Add README badges for healing rate, escalation rate, and average attempts. Healing rate counts runs that passed after a retry. The badge URLs 404 until GitHub Pages is enabled.
+- [x] Add healing metrics JSON (`docs/metrics/*.json`) from CI runs. Healing rate counts runs that passed after a retry.
 - [x] Add one dashboard section for healing trends (last 20 sessions).
 
 ## Optional "wow factor"
