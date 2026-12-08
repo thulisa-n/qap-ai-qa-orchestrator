@@ -33,3 +33,7 @@ blob-report/
 # Mac
 .DS_Store
 
+# Healing metrics are generated from the job store in CI.
+# Do not commit sample or generated output.
+docs/metrics/*.json
+
