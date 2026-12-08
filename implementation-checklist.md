@@ -39,7 +39,7 @@ Use this as the working execution plan for daily progress.
 - [x] Add API endpoint for healing sessions:
   - `GET /healing/sessions`
   - optional filters: `issueKey`, `status`, `strategy`, `limit`.
-- [x] Add healing metrics JSON (`docs/metrics/*.json`) from CI runs. Healing rate counts runs that passed after a retry.
+- [x] CI generates healing metrics JSON from the job store and uploads it as an artifact. Healing rate counts runs that passed after a retry. Sample results are not committed.
 - [x] Add one dashboard section for healing trends (last 20 sessions).
 
 ## Optional "wow factor"

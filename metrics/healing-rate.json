@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "healing rate",
-  "message": "40.0%",
-  "color": "orange"
+  "message": "n/a",
+  "color": "lightgrey"
 }
