@@ -42,7 +42,11 @@ Thanks for contributing to QAP AI QA Engine.
 
 QAP stays on the hand-rolled sequential loop and the raw Gemini SDK. `call_llm` in `app/src/services/llm_service.py` calls `google-genai` directly. The loop is the full QA flow in `app/src/routers/jira.py`: generate scenarios, generate Playwright, score with the critic, check the deterministic validator, remediate with a hard cap of three heal attempts, then apply the governance gate in `app/src/governance/engine.py`. Human QA remains the final authority.
 
-Do not add LangChain, LangGraph, or AutoGen. Do not add vector retrieval over code, tickets, or test artifacts. Do not rewrite this loop as a multi-agent system.
+The core QAP agent loop stays hand-rolled on the raw `google-genai` SDK: do not add an agent framework to it, do not rewrite this loop as a multi-agent system, and do not add AutoGen. Do not add vector retrieval over source code, tickets, or test artifacts. The one exception is the read-only technique lookup (`qap_suggest_test_techniques`) over reference documents such as the ISTQB syllabi and the owner's own reference notes, which returns cited passages and never writes, decides, or changes a gate. It does not search code, tickets, or generated test artifacts, and it does not replace the governance policy files as the source of truth.
+
+LangChain and LangGraph are allowed only inside the RAG module, `app/src/rag/`. No code outside `app/src/rag/` may import LangChain, LangGraph, or the RAG package, except the core loop importing the read-only `app.src.rag.reference_lookup` interface from v2. A test enforces this boundary.
+
+Langfuse is allowed for tracing and evals. It is optional and must never be required for the app, the tests, or CI to run.
 
 This is a design constraint, recorded so it is not "improved" away:
 

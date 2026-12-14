@@ -1,0 +1,2 @@
+# sentence-transformers mentioned above is a comment
+sentence_transformers[onnx]>=3.0,<4
