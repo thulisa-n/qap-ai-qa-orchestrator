@@ -39,6 +39,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Private data is untracked
+        run: |
+          tracked="$(git ls-files data/private/)"
+          if [ -n "$tracked" ]; then
+            echo "data/private/ must not be tracked by git:"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -51,7 +60,7 @@ jobs:
         run: pip install -r app/requirements.txt -r app/requirements-rag.txt
 
       - name: Compile backend modules
-        run: python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py
+        run: python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py app/src/rag/*.py
 
       - name: Import FastAPI app
         run: python -c "from app.src.app import app; print('FastAPI app import OK:', bool(app))"

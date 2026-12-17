@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "documents": [
+    {
+      "id": "ctfl",
+      "sourceName": "ISTQB Certified Tester Foundation Level Syllabus",
+      "version": "4.0.1",
+      "versionLabel": "v4.0.1",
+      "documentDate": "2024-09-15",
+      "pageUrl": "https://istqb.org/certifications/certified-tester-foundation-level-ctfl-v4-0/",
+      "downloadUrl": "https://istqb.org/?sdm_process_download=1&download_id=3345",
+      "mirrorPageUrl": "https://sastqb.org.za/istqb-certification/istqb-ctfl-foundation/",
+      "mirrorDownloadUrl": "https://sastqb.org.za/wp-content/uploads/2026/05/ISTQB_CTFL_Syllabus_v4.0.1-1.pdf",
+      "sha256": "3b072f81db5c7671aadacc42553e726faa93913a969cc7a89e9dc28c2318d1f1",
+      "sha256Source": "computed locally from the istqb.org download on 2026-12-13",
+      "sha256Status": "to verify",
+      "status": "current",
+      "lastChecked": "2026-12-13",
+      "licenceClass": "licensed_reference"
+    }
+  ]
+}
