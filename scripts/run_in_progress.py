@@ -25,8 +25,13 @@ from typing import Any
 import requests
 from dotenv import load_dotenv
 
-
 ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from app.src.jira_keys import encode_issue_key, require_issue_key, require_project_key
+
+
 ENV_PATH = ROOT_DIR / "app" / ".env"
 STATE_PATH = ROOT_DIR / "app" / ".data" / "processed_issues.json"
 DEFAULT_LOCAL_URL = "http://127.0.0.1:8000"
@@ -87,7 +92,9 @@ def should_process(known: bool, job_status: str | None, force: bool) -> bool:
 
 
 def search_in_progress(base: str, auth: tuple[str, str], project_key: str) -> list[dict[str, Any]]:
-    jql = f'project = "{project_key}" AND status = "In Progress" ORDER BY updated DESC'
+    safe_project = require_project_key(project_key)
+    # Validated project key only — never interpolate untrusted input into JQL.
+    jql = f'project = "{safe_project}" AND status = "In Progress" ORDER BY updated DESC'
     response = requests.get(
         f"{base}/rest/api/3/search/jql",
         params={"jql": jql, "fields": "summary,description", "maxResults": 20},
@@ -100,8 +107,9 @@ def search_in_progress(base: str, auth: tuple[str, str], project_key: str) -> li
 
 
 def get_issue(base: str, auth: tuple[str, str], issue_key: str) -> dict[str, Any]:
+    encoded_key = encode_issue_key(issue_key)
     response = requests.get(
-        f"{base}/rest/api/3/issue/{issue_key}",
+        f"{base}/rest/api/3/issue/{encoded_key}",
         params={"fields": "summary,description"},
         auth=auth,
         headers={"Accept": "application/json"},
@@ -115,7 +123,7 @@ def build_payload(issue: dict[str, Any]) -> dict[str, Any]:
     fields = issue.get("fields") or {}
     criteria = adf_to_text(fields.get("description")) or str(fields.get("summary") or "")
     return {
-        "issueKey": issue["key"],
+        "issueKey": require_issue_key(issue["key"]),
         "acceptanceCriteria": criteria,
         "context": "Triggered by scripts/run_in_progress.py (local demo)",
         "commentOnJira": True,
@@ -145,6 +153,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if not api_key:
         print("API_AUTH_TOKEN is unset. The local API returns 401 when that token is configured.")
+
+    try:
+        require_project_key(project_key)
+        if args.issue:
+            require_issue_key(args.issue)
+    except ValueError as exc:
+        print(str(exc))
+        return 1
 
     local_url = args.local_url.rstrip("/")
     api_headers = {"X-API-Key": api_key, "Content-Type": "application/json"}

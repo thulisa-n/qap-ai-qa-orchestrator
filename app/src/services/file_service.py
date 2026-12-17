@@ -11,7 +11,8 @@ def write_playwright_files(files: list[FileItem]) -> list[str]:
     for file_item in files:
         path = (base_dir / file_item.path).resolve()
         # Defense-in-depth against path traversal even after schema validation.
-        if not str(path).startswith(str(base_dir)):
+        # is_relative_to blocks sibling-prefix bypasses (base_dir vs base_dir_evil).
+        if not path.is_relative_to(base_dir):
             raise ValueError("Resolved path escapes playwright-tests directory")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(file_item.content, encoding="utf-8")

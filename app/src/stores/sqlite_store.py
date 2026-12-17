@@ -97,7 +97,7 @@ class SqliteJobStore:
                         job["startedAt"],
                         job["completedAt"],
                         None,
-                        json.dumps(request_payload) if request_payload else None,
+                        json.dumps(job["requestPayload"]) if job["requestPayload"] else None,
                         None,
                     ),
                 )

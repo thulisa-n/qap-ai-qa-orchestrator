@@ -415,11 +415,14 @@ def render_playwright_prompt(
     acceptance_criteria: str, context: str | None, base_url: str | None
 ) -> str:
     """Playwright prompt text after redaction, without the keyword injection gate."""
+    safe_base_url = (
+        prepare_untrusted(base_url) if base_url else "use process.env.BASE_URL"
+    )
     return _render_prompt(
         "playwright_generation.txt",
         acceptance_criteria=prepare_untrusted(acceptance_criteria),
         context=prepare_prompt_context(context),
-        base_url=base_url or "use process.env.BASE_URL",
+        base_url=safe_base_url,
     )
 
 

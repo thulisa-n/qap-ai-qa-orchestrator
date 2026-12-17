@@ -1,10 +1,66 @@
+import copy
 import json
 from datetime import datetime, timezone
 from typing import Any
 
+from app.src.services.redaction_service import redact_sensitive_text
+
+
+_SENSITIVE_PAYLOAD_KEYS = {
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "apikey",
+    "api_key",
+    "authorization",
+    "auth",
+    "credential",
+    "credentials",
+    "jira_api_token",
+    "jiraapitoken",
+}
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _normalize_key(key: str) -> str:
+    return "".join(ch for ch in key.lower() if ch.isalnum())
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact_sensitive_text(value)
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, dict):
+        return redact_request_payload(value)
+    return value
+
+
+def redact_request_payload(request_payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Redact sensitive fields before persisting a job request payload."""
+    if request_payload is None:
+        return None
+    redacted: dict[str, Any] = {}
+    for key, value in request_payload.items():
+        normalized = _normalize_key(str(key))
+        if normalized in _SENSITIVE_PAYLOAD_KEYS or any(
+            marker in normalized for marker in ("password", "secret", "token", "credential")
+        ):
+            redacted[key] = "[REDACTED]"
+            continue
+        redacted[key] = _redact_value(value)
+    return redacted
+
+
+def public_job_view(job: dict[str, Any]) -> dict[str, Any]:
+    """API-safe job representation: omit raw request payloads entirely."""
+    view = copy.deepcopy(job)
+    view.pop("requestPayload", None)
+    return view
 
 
 def job_record(
@@ -27,7 +83,7 @@ def job_record(
         "startedAt": started_at,
         "completedAt": completed_at,
         "result": result,
-        "requestPayload": request_payload,
+        "requestPayload": redact_request_payload(request_payload),
         "error": error,
     }
 

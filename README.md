@@ -242,7 +242,7 @@ Open:
 
 Use Python 3.13. CI, Bitbucket, and the Docker image pin that version. `app/requirements.txt` does not declare it.
 
-If `API_AUTH_TOKEN` is set, send it as `X-API-Key` on every route except `GET /health`. `app/.env.example` sets a placeholder, so auth is on after you copy it. `GET /docs` stays open.
+Set `API_AUTH_TOKEN` and send it as `X-API-Key` on every route except `GET /health`. The API refuses to start without a token unless `ALLOW_INSECURE_NO_AUTH=true` (local-dev only). `/docs`, `/redoc`, and `/openapi.json` stay disabled unless `QAP_ENABLE_API_DOCS=true`.
 
 ## Docker Quickstart
 ```bash
@@ -304,7 +304,7 @@ If you later point the same adapter at AWS:
 
 ## Core Endpoints
 
-When `API_AUTH_TOKEN` is set, every route here needs `X-API-Key` except `GET /health`.
+Every route here needs `X-API-Key` except `GET /health` (unless `ALLOW_INSECURE_NO_AUTH=true`).
 
 - `POST /jira/full-qa-flow-async` (recommended webhook target)
 - `GET /jobs/{jobId}` (async QA flow status: `pending|running|succeeded|failed`)
