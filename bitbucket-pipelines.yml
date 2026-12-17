@@ -23,8 +23,9 @@ definitions:
               exit 1
             fi
           - python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py app/src/rag/*.py
+          - export API_AUTH_TOKEN=ci-test-token
           - python -c "from app.src.app import app; print('FastAPI app import OK:', bool(app))"
-          - PYTHONPATH=. python -m pytest app/tests/test_security.py -q > security-test.log 2>&1 || (cat security-test.log && exit 1)
+          - PYTHONPATH=. python -m pytest app/tests/test_security.py app/tests/test_app_security_hardening.py -q > security-test.log 2>&1 || (cat security-test.log && exit 1)
           - cat security-test.log
           - PYTHONPATH=. python -m pytest app/tests -q > backend-test.log 2>&1 || (cat backend-test.log && exit 1)
           - cat backend-test.log

@@ -68,10 +68,15 @@ jobs:
         run: python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py app/src/rag/*.py
 
       - name: Import FastAPI app
+        env:
+          # Import does not run lifespan; token is still required when the app serves.
+          API_AUTH_TOKEN: ci-import-token
         run: python -c "from app.src.app import app; print('FastAPI app import OK:', bool(app))"
 
       - name: Run backend tests
         shell: bash
+        env:
+          API_AUTH_TOKEN: ci-test-token
         run: |
           set -o pipefail
           PYTHONPATH=. python -m pytest app/tests -q 2>&1 | tee backend-test.log
@@ -125,9 +130,11 @@ jobs:
 
       - name: Run security regression tests
         shell: bash
+        env:
+          API_AUTH_TOKEN: ci-test-token
         run: |
           set -o pipefail
-          PYTHONPATH=. python -m pytest app/tests/test_security.py -q 2>&1 | tee security-test.log
+          PYTHONPATH=. python -m pytest app/tests/test_security.py app/tests/test_app_security_hardening.py -q 2>&1 | tee security-test.log
 
       - name: Run Bandit, pip-audit, and npm audit
         id: security_scan

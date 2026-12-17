@@ -19,6 +19,19 @@ def _positive_int(name: str, default: int) -> int:
     return value
 
 
+def _non_negative_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a non-negative integer") from exc
+    if value < 0:
+        raise RuntimeError(f"{name} must be a non-negative integer")
+    return value
+
+
 def _positive_float(name: str, default: float) -> float:
     raw = os.getenv(name)
     if raw is None or not raw.strip():
@@ -51,6 +64,11 @@ class Settings:
     max_model_turns: int
     max_estimated_cost_usd: float
     api_auth_token: str | None
+    allow_insecure_no_auth: bool
+    enable_api_docs: bool
+    max_request_body_bytes: int
+    rate_limit_requests: int
+    rate_limit_window_seconds: int
     jira_base_url: str | None
     jira_email: str | None
     jira_api_token: str | None
@@ -67,6 +85,8 @@ class Settings:
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     default_job_db_path = str(BASE_DIR / ".data" / "jobs.db")
+    raw_token = os.getenv("API_AUTH_TOKEN")
+    api_auth_token = raw_token.strip() if raw_token and raw_token.strip() else None
     return Settings(
         gemini_api_key=os.getenv("GEMINI_API_KEY"),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
@@ -75,7 +95,17 @@ def get_settings() -> Settings:
         # sits on that ceiling; the heal cap in the QA flow still stops at three.
         max_model_turns=_positive_int("QAP_MAX_MODEL_TURNS", 12),
         max_estimated_cost_usd=_positive_float("QAP_MAX_ESTIMATED_COST_USD", 1.0),
-        api_auth_token=os.getenv("API_AUTH_TOKEN"),
+        api_auth_token=api_auth_token,
+        # Explicit local-dev opt-in only. Production must set API_AUTH_TOKEN.
+        allow_insecure_no_auth=_env_flag("ALLOW_INSECURE_NO_AUTH", False),
+        # API docs/OpenAPI stay off unless explicitly enabled for local debugging.
+        enable_api_docs=_env_flag("QAP_ENABLE_API_DOCS", False),
+        # Default 1 MiB body cap; raise via env for unusual legitimate payloads.
+        max_request_body_bytes=_positive_int("QAP_MAX_REQUEST_BODY_BYTES", 1_048_576),
+        # 0 disables rate limiting. Default is high enough for normal API use and
+        # pytest; tighten in production via env.
+        rate_limit_requests=_non_negative_int("QAP_RATE_LIMIT_REQUESTS", 300),
+        rate_limit_window_seconds=_positive_int("QAP_RATE_LIMIT_WINDOW_SECONDS", 60),
         jira_base_url=os.getenv("JIRA_BASE_URL"),
         jira_email=os.getenv("JIRA_EMAIL"),
         jira_api_token=os.getenv("JIRA_API_TOKEN"),

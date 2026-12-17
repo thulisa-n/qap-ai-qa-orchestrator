@@ -50,6 +50,7 @@ from app.src.services.jira_service import (
     jira_add_labels,
     jira_create_issue,
     jira_link_issues,
+    sanitize_job_error_message,
 )
 from app.src.services.llm_service import (
     LlmCapExceeded,
@@ -62,6 +63,7 @@ from app.src.services.llm_service import (
     end_job_llm_budget,
 )
 from app.src.security import require_api_key
+from app.src.stores.models import public_job_view
 
 
 router = APIRouter()
@@ -690,6 +692,7 @@ def _run_full_qa_flow_with_budget(payload: FullQAFlowRequest) -> dict:
 def jira_comment_tests_endpoint(
     payload: JiraCommentRequest, _: None = Depends(require_api_key)
 ) -> dict[str, str]:
+    token = begin_job_llm_budget()
     try:
         prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         text = call_llm(prompt)
@@ -700,16 +703,21 @@ def jira_comment_tests_endpoint(
         comment = format_tests_for_jira(tests)
         jira_add_comment(payload.issueKey, comment)
         return {"status": "comment_added", "issueKey": payload.issueKey}
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post("/playwright/write-files", operation_id="playwright_write_files")
 def playwright_write_files_endpoint(
     payload: GeneratePlaywrightRequest, _: None = Depends(require_api_key)
 ) -> dict:
+    token = begin_job_llm_budget()
     try:
         prompt = build_playwright_prompt(
             payload.acceptanceCriteria, payload.context, payload.baseUrl
@@ -731,16 +739,21 @@ def playwright_write_files_endpoint(
             "notes": pw.notes,
             "tags": pw.tags,
         }
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post("/jira/create-automation-task", operation_id="jira_create_automation_task")
 def jira_create_automation_task_endpoint(
     payload: JiraAutomationTaskRequest, _: None = Depends(require_api_key)
 ) -> dict:
+    token = begin_job_llm_budget()
     try:
         tests_prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         tests_text = call_llm(tests_prompt)
@@ -811,10 +824,14 @@ def jira_create_automation_task_endpoint(
             )
 
         return {"status": "created", "issue": created}
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post("/jira/full-qa-flow", operation_id="jira_full_qa_flow")
@@ -845,7 +862,7 @@ def _run_full_qa_flow_background(payload_data: dict, job_id: str) -> None:
         )
     except Exception as exc:
         issue_key = payload_data.get("issueKey", "unknown-issue")
-        mark_job_failed(job_id, str(exc))
+        mark_job_failed(job_id, sanitize_job_error_message(exc))
         print(f"[jira/full-qa-flow-async] background error for {issue_key}: {exc}")
 
 
@@ -884,7 +901,7 @@ def get_async_job_status(
     job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
-    return job
+    return public_job_view(job)
 
 
 @router.get("/jobs/{job_id}/trace", operation_id="get_async_job_trace")
@@ -1089,7 +1106,7 @@ def list_async_jobs(
         "count": len(jobs),
         "limit": limit,
         "filters": {"status": status, "issueKey": issue_key},
-        "jobs": jobs,
+        "jobs": [public_job_view(job) for job in jobs],
     }
 
 

@@ -24,11 +24,14 @@ from app.src.services.injection_echo_guard import (
 )
 from app.src.services.invention_guard import guard_playwright_inventions
 from app.src.services.llm_service import (
+    LlmCapExceeded,
+    begin_job_llm_budget,
     build_feedback_analysis_prompt,
     build_qa_report_prompt,
     build_playwright_prompt,
     build_tests_prompt,
     call_llm,
+    end_job_llm_budget,
 )
 from app.src.services.jira_service import jira_add_comment
 from app.src.services.pki_policy_service import validate_pki_profile
@@ -141,6 +144,7 @@ def health() -> dict[str, str]:
 def generate_tests_endpoint(
     payload: GenerateTestsRequest, _: None = Depends(require_api_key)
 ) -> GenerateTestsResponse:
+    token = begin_job_llm_budget()
     try:
         prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         text = call_llm(prompt)
@@ -152,12 +156,16 @@ def generate_tests_endpoint(
                 detail="Model output did not match the expected schema.",
             )
         return guard_scenario_injection_echoes(parsed)
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post(
@@ -169,6 +177,7 @@ def generate_playwright_endpoint(
     payload: GeneratePlaywrightRequest,
     _: None = Depends(require_api_key),
 ) -> GeneratePlaywrightResponse:
+    token = begin_job_llm_budget()
     try:
         prompt = build_playwright_prompt(
             payload.acceptanceCriteria,
@@ -190,12 +199,16 @@ def generate_playwright_endpoint(
             guarded, payload.acceptanceCriteria, payload.context, payload.baseUrl
         )
         return guard_playwright_injection_echoes(guarded)
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post(
@@ -206,6 +219,7 @@ def generate_playwright_endpoint(
 def generate_both_endpoint(
     payload: GenerateBothRequest, _: None = Depends(require_api_key)
 ) -> GenerateBothResponse:
+    token = begin_job_llm_budget()
     try:
         tests_prompt = build_tests_prompt(payload.acceptanceCriteria, payload.context)
         tests_text = call_llm(tests_prompt)
@@ -238,12 +252,16 @@ def generate_both_endpoint(
         pw_obj = guard_playwright_injection_echoes(pw_obj)
 
         return GenerateBothResponse(tests=tests_obj, playwright=pw_obj)
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post(
@@ -254,6 +272,7 @@ def generate_both_endpoint(
 def analyze_feedback_failures_endpoint(
     payload: AnalyzeFeedbackRequest, _: None = Depends(require_api_key)
 ) -> FeedbackAnalysisResponse:
+    token = begin_job_llm_budget()
     try:
         resolved_issue_key = _resolve_issue_key_for_feedback(payload)
         if payload.commentOnJira and not resolved_issue_key:
@@ -292,12 +311,16 @@ def analyze_feedback_failures_endpoint(
                 status_code=502,
                 detail="Feedback analysis output did not match the expected schema.",
             )
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)
 
 
 @router.post(
@@ -329,6 +352,7 @@ def pki_discover_endpoint(
 def generate_qa_report_endpoint(
     payload: GenerateQAReportRequest, _: None = Depends(require_api_key)
 ) -> GenerateQAReportResponse:
+    token = begin_job_llm_budget()
     try:
         prompt = build_qa_report_prompt(payload.acceptanceCriteria, payload.context)
         text = call_llm(prompt)
@@ -342,9 +366,13 @@ def generate_qa_report_endpoint(
                 status_code=502,
                 detail="QA report output did not match the expected schema.",
             )
+    except LlmCapExceeded as exc:
+        raise HTTPException(status_code=409, detail=exc.reason)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error.")
+    finally:
+        end_job_llm_budget(token)

@@ -1,12 +1,41 @@
 from typing import Any
+from urllib.parse import urlparse
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator
+
+from app.src.jira_keys import require_issue_key
 
 
 MAX_ACCEPTANCE_CRITERIA_CHARS = 10000
 MAX_CONTEXT_CHARS = 8000
 MAX_FILE_CONTENT_CHARS = 200000
-MAX_FEEDBACK_REPORT_CHARS = 300000
+# Defensive cap for failure reports. CI already truncates Playwright logs to
+# ~20KB before posting; 50_000 characters leaves headroom without allowing
+# multi-hundred-KB request bodies into the model path.
+MAX_FEEDBACK_REPORT_CHARS = 50_000
+MAX_BASE_URL_CHARS = 2048
+
+
+def _validate_optional_issue_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return require_issue_key(value)
+
+
+def _validate_base_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if len(normalized) > MAX_BASE_URL_CHARS:
+        raise ValueError(f"baseUrl exceeds maximum length of {MAX_BASE_URL_CHARS} characters")
+    parsed = urlparse(normalized)
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("baseUrl must be an http or https URL")
+    if not parsed.netloc:
+        raise ValueError("baseUrl must include a host")
+    return normalized
 
 
 class GenerateTestsRequest(BaseModel):
@@ -29,6 +58,11 @@ class GeneratePlaywrightRequest(BaseModel):
         default=None, validation_alias=AliasChoices("baseUrl", "base_url")
     )
 
+    @field_validator("baseUrl")
+    @classmethod
+    def validate_base_url_field(cls, value: str | None) -> str | None:
+        return _validate_base_url(value)
+
 
 class GenerateBothRequest(BaseModel):
     acceptanceCriteria: str = Field(
@@ -40,6 +74,11 @@ class GenerateBothRequest(BaseModel):
     baseUrl: str | None = Field(
         default=None, validation_alias=AliasChoices("baseUrl", "base_url")
     )
+
+    @field_validator("baseUrl")
+    @classmethod
+    def validate_base_url_field(cls, value: str | None) -> str | None:
+        return _validate_base_url(value)
 
 
 class GenerateQAReportRequest(BaseModel):
@@ -74,6 +113,11 @@ class AnalyzeFeedbackRequest(BaseModel):
         max_length=MAX_CONTEXT_CHARS,
     )
 
+    @field_validator("issueKey")
+    @classmethod
+    def validate_issue_key(cls, value: str | None) -> str | None:
+        return _validate_optional_issue_key(value)
+
 
 class JiraAutomationTaskRequest(BaseModel):
     parentIssueKey: str | None = None
@@ -88,6 +132,16 @@ class JiraAutomationTaskRequest(BaseModel):
         default=None, validation_alias=AliasChoices("baseUrl", "base_url")
     )
 
+    @field_validator("parentIssueKey")
+    @classmethod
+    def validate_parent_issue_key(cls, value: str | None) -> str | None:
+        return _validate_optional_issue_key(value)
+
+    @field_validator("baseUrl")
+    @classmethod
+    def validate_base_url_field(cls, value: str | None) -> str | None:
+        return _validate_base_url(value)
+
 
 class JiraCommentRequest(BaseModel):
     issueKey: str
@@ -97,6 +151,11 @@ class JiraCommentRequest(BaseModel):
         max_length=MAX_ACCEPTANCE_CRITERIA_CHARS,
     )
     context: str | None = Field(default=None, max_length=MAX_CONTEXT_CHARS)
+
+    @field_validator("issueKey")
+    @classmethod
+    def validate_issue_key(cls, value: str) -> str:
+        return require_issue_key(value)
 
 
 class FullQAFlowRequest(BaseModel):
@@ -115,6 +174,16 @@ class FullQAFlowRequest(BaseModel):
     createAutomationTask: bool = True
     automationIssueType: str = "Task"
     automationSummaryPrefix: str = "Automation: Implement generated Playwright tests"
+
+    @field_validator("issueKey")
+    @classmethod
+    def validate_issue_key(cls, value: str) -> str:
+        return require_issue_key(value)
+
+    @field_validator("baseUrl")
+    @classmethod
+    def validate_base_url_field(cls, value: str | None) -> str | None:
+        return _validate_base_url(value)
 
 
 class ProceedAnywayRequest(BaseModel):
