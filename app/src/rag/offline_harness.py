@@ -346,7 +346,10 @@ def mode_provider_policy(_payload: dict[str, Any]) -> dict[str, Any]:
     RecordingGemini.called = 0
     private_results = {}
     for licence in sorted(PRIVATE_LICENCE_CLASSES):
-        assert gemini_allowed(licence) is False
+        if gemini_allowed(licence):
+            raise RuntimeError(
+                f"Gemini must be disallowed for private licence {licence!r}"
+            )
         embedders = allowed_embedders(licence)
         chats = allowed_chat_models(licence)
         try:
