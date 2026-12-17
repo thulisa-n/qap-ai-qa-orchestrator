@@ -11,7 +11,18 @@ definitions:
         script:
           - pip install -r app/requirements.txt -r app/requirements-rag.txt
           - pip install bandit==1.9.4 pip-audit==2.10.1
-          - python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py
+          - |
+            if ! command -v git >/dev/null 2>&1; then
+              apt-get update
+              apt-get install -y --no-install-recommends git
+            fi
+            tracked="$(git ls-files data/private/)"
+            if [ -n "$tracked" ]; then
+              echo "data/private/ must not be tracked by git:"
+              printf '%s\n' "$tracked"
+              exit 1
+            fi
+          - python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py app/src/rag/*.py
           - python -c "from app.src.app import app; print('FastAPI app import OK:', bool(app))"
           - PYTHONPATH=. python -m pytest app/tests/test_security.py -q > security-test.log 2>&1 || (cat security-test.log && exit 1)
           - cat security-test.log
