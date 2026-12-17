@@ -12,3 +12,20 @@ playwright-tests/test-results
 playwright-tests/playwright-report
 playwright-tests/blob-report
 docs/ai-qa-demo.mov
+
+# Local secrets and runtime caches must stay out of the build context.
+.env
+.env.*
+!.env.example
+app/.env
+app/.env.*
+!app/.env.example
+app/.data/
+data/private/
+data/index/
+*.pem
+*.key
+.promptfoo/
+evals/node_modules/
+evals/.eval-results.json
+evals/.gemini-fallback.log

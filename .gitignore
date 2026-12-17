@@ -4,9 +4,15 @@ app/.venv
 __pycache__/
 *.pyc
 
-# Environment variables
+# Environment variables and local secrets
 .env
+.env.*
+!.env.example
 app/.env
+app/.env.*
+!app/.env.example
+*.pem
+*.key
 app/.data/
 playwright-tests/.env
 
@@ -37,7 +43,8 @@ blob-report/
 # Do not commit sample or generated output.
 docs/metrics/*.json
 
-# Local-only documents and indexes.
+# Local-only documents and indexes / RAG caches.
 data/private/
 data/index/
-
+**/rag_cache/
+.rag_cache/

@@ -458,6 +458,67 @@ def mode_index_via_ingest(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def mode_loader_symlink_reject(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.src.rag.loader import LoaderError, load_sample_documents
+
+    root = Path(payload["repo_root"])
+    try:
+        load_sample_documents(root)
+    except LoaderError as exc:
+        return {"ok": False, "error": str(exc)}
+    raise RuntimeError("expected LoaderError for symlink sample tree")
+
+
+def mode_loader_walk_skips_symlinks(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.src.rag.loader import iter_files
+
+    root = Path(payload["root"])
+    paths = [str(path.relative_to(root)) for path in iter_files(root)]
+    return {"paths": paths}
+
+
+def mode_chunker_limits(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.src.rag import chunker
+
+    if "max_source_chars" in payload:
+        chunker.MAX_SOURCE_CHARS = int(payload["max_source_chars"])
+    if "max_chunk_count" in payload:
+        chunker.MAX_CHUNK_COUNT = int(payload["max_chunk_count"])
+    metadata = payload.get("metadata") or {
+        "tenant_id": "default",
+        "doc_id": "fixture",
+        "source_name": "Fixture",
+        "source_version": "v1",
+        "source_date": "2026-11-02",
+    }
+    try:
+        chunks = chunker.chunk_text(payload.get("text", ""), metadata)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "chunk_count": len(chunks)}
+
+
+def mode_pdf_limits(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.src.rag import pdf_extract
+
+    if "max_pdf_bytes" in payload:
+        pdf_extract.MAX_PDF_BYTES = int(payload["max_pdf_bytes"])
+    if "max_pdf_pages" in payload:
+        pdf_extract.MAX_PDF_PAGES = int(payload["max_pdf_pages"])
+    if "max_pdf_chars" in payload:
+        pdf_extract.MAX_PDF_CHARS = int(payload["max_pdf_chars"])
+    path = Path(payload["file"])
+    try:
+        extraction = pdf_extract.extract_pdf(path)
+    except pdf_extract.PdfExtractError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {
+        "ok": True,
+        "page_count": len(extraction.pages),
+        "markdown_chars": len(extraction.markdown),
+    }
+
+
 HANDLERS = {
     "content_hash_cache": mode_content_hash_cache,
     "hybrid_search": mode_hybrid_search,
@@ -465,6 +526,10 @@ HANDLERS = {
     "provider_policy": mode_provider_policy,
     "write_fixtures": mode_write_fixtures,
     "index_via_ingest": mode_index_via_ingest,
+    "loader_symlink_reject": mode_loader_symlink_reject,
+    "loader_walk_skips_symlinks": mode_loader_walk_skips_symlinks,
+    "chunker_limits": mode_chunker_limits,
+    "pdf_limits": mode_pdf_limits,
 }
 
 

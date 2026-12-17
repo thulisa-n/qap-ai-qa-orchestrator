@@ -28,14 +28,16 @@ definitions:
           - cat security-test.log
           - PYTHONPATH=. python -m pytest app/tests -q > backend-test.log 2>&1 || (cat backend-test.log && exit 1)
           - cat backend-test.log
+          - bandit -q -r app/src
+          - pip-audit -r app/requirements.txt -r app/requirements-rag.txt
           - |
-            if [ "$BITBUCKET_BRANCH" = "main" ]; then
-              bandit -q -r app/src
-              pip-audit -r app/requirements.txt
-            else
-              bandit -q -r app/src || true
-              pip-audit -r app/requirements.txt || true
-            fi
+            node_version=22.14.0
+            curl -fsSL "https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.xz" \
+              | tar -xJ -C /tmp
+            export PATH="/tmp/node-v${node_version}-linux-x64/bin:${PATH}"
+            cd evals
+            npm ci
+            npm audit
 
     - step: &playwright_tests
         name: Run Playwright Tests
