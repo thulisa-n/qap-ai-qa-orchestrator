@@ -12,6 +12,8 @@ ISTQB files (``licensed_reference``) are checked against
 The owner's own notes (``owner_private``) are chunked without a manifest
 entry. Stdout is a JSON summary with chunk metadata and no passage text.
 ``--jsonl`` writes the chunks under ``data/private/`` for a later index.
+``--index`` optionally writes the same chunks into that tenant's
+``TenantSqliteVecStore`` (Ollama-only for private licence classes).
 """
 
 from __future__ import annotations
@@ -22,13 +24,16 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 from app.src.rag.chunker import ChunkMapError, chunk_text
 from app.src.rag.loader import repo_root as default_repo_root
 from app.src.rag.manifest import load_manifest, repo_manifest_path
 from app.src.rag.manifest_hash import sha256_file
 from app.src.rag.pdf_extract import PdfExtractError, chunk_pdf
+
+if TYPE_CHECKING:
+    from langchain_core.embeddings import Embeddings
 
 LICENSED = "licensed_reference"
 OWNER = "owner_private"
@@ -61,8 +66,16 @@ def ingest_file(
     licence_class: str | None = None,
     doc_id: str | None = None,
     jsonl_path: Path | None = None,
+    index: bool = False,
+    embeddings: Embeddings | None = None,
+    force_python_fallback: bool = False,
 ) -> dict[str, object]:
-    """Ingest ``path`` and return the JSON summary. Raises ``IngestError`` to refuse."""
+    """Ingest ``path`` and return the JSON summary. Raises ``IngestError`` to refuse.
+
+    When ``index`` is true, chunks are also written into the tenant's
+    ``TenantSqliteVecStore``. Pass ``embeddings`` to avoid live model calls
+    (tests); otherwise the embedder chain from ``provider_policy`` is used.
+    """
     root = (repo_root or default_repo_root()).resolve()
     private = (root / "data" / "private").resolve()
     source = path.expanduser().resolve()
@@ -106,6 +119,16 @@ def ingest_file(
     chunks, page_count = _chunk_source(source, suffix, metadata)
     if destination is not None:
         _write_jsonl(destination, chunks)
+    index_info: dict[str, object] | None = None
+    if index:
+        index_info = _index_chunks(
+            chunks,
+            tenant_id=str(metadata["tenant_id"]),
+            licence_class=str(metadata["licence_class"]),
+            repo_root=root,
+            embeddings=embeddings,
+            force_python_fallback=force_python_fallback,
+        )
     return _summary(
         metadata,
         chunks,
@@ -115,7 +138,48 @@ def ingest_file(
         sha_status=sha_status,
         page_count=page_count,
         jsonl=destination,
+        index_info=index_info,
     )
+
+
+def _index_chunks(
+    chunks: list,
+    *,
+    tenant_id: str,
+    licence_class: str,
+    repo_root: Path,
+    embeddings: Embeddings | None,
+    force_python_fallback: bool,
+) -> dict[str, object]:
+    from app.src.rag.embeddings import build_embeddings
+    from app.src.rag.tenants import TenantError, ensure_tenant_matches_licence
+    from app.src.rag.vector_store import TenantSqliteVecStore
+
+    try:
+        spec = ensure_tenant_matches_licence(tenant_id, licence_class)
+    except TenantError as exc:
+        raise IngestError(str(exc)) from exc
+    embedder = embeddings or build_embeddings(licence_class)
+    store = TenantSqliteVecStore.for_tenant(
+        spec,
+        embedder,
+        root=repo_root,
+        force_python_fallback=force_python_fallback,
+    )
+    try:
+        before_calls = store.embedding_calls
+        ids = store.add_documents(chunks)
+        return {
+            "indexed": True,
+            "tenant_id": spec.tenant_id,
+            "index_path": str(spec.db_path(repo_root)),
+            "chunk_ids": ids,
+            "embedding_calls": store.embedding_calls - before_calls,
+            "reused_chunks": store.reused_chunks,
+            "vector_backend": store.vector_backend,
+        }
+    finally:
+        store.close()
 
 
 def _licence_class(source: Path, private: Path, explicit: str | None) -> str:
@@ -260,9 +324,10 @@ def _summary(
     sha_status: str | None,
     page_count: int | None,
     jsonl: Path | None,
+    index_info: dict[str, object] | None = None,
 ) -> dict[str, object]:
     records = [chunk.metadata.get("record_id", "") for chunk in chunks if chunk.metadata.get("record_id")]
-    return {
+    payload: dict[str, object] = {
         "status": "ingested",
         "outcome": outcome,
         "message": message,
@@ -281,7 +346,9 @@ def _summary(
         "records": records,
         "chunks": [{"metadata": chunk.metadata} for chunk in chunks],
         "jsonl": str(jsonl) if jsonl is not None else None,
+        "index": index_info,
     }
+    return payload
 
 
 def _refused(message: str, digest: str, licence_class: str) -> dict[str, object]:
@@ -317,6 +384,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--licence-class", choices=(LICENSED, OWNER), default=None)
     parser.add_argument("--doc-id", default=None, help="Manifest document id to check, such as ctfl.")
     parser.add_argument("--jsonl", type=Path, default=None, help="Write chunks as JSONL under data/private/.")
+    parser.add_argument(
+        "--index",
+        action="store_true",
+        help=(
+            "Also write chunks into the tenant SQLite index. "
+            "Private tenants use Ollama embeddings only."
+        ),
+    )
     return parser
 
 
@@ -331,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             licence_class=args.licence_class,
             doc_id=args.doc_id,
             jsonl_path=args.jsonl,
+            index=bool(args.index),
         )
     except IngestError as exc:
         print(exc.message, file=sys.stderr)

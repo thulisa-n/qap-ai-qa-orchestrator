@@ -1,0 +1,103 @@
+{
+  "tenant_id": "default",
+  "licence_class": "synthetic",
+  "embedder_id": "fixture:synthetic",
+  "chunks": [
+    {
+      "id": "3986ab53ada79080804365fba6dea8a6ec4ec8947a3e2fa59dfe3f418b7cd7c9",
+      "page_content": "The grooming cancellation window is 24 hours before the appointment start.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-fixture",
+        "source_name": "PetPal Appointments fixture",
+        "source_version": "v1",
+        "source_date": "2026-11-02",
+        "section_id": "",
+        "section_title": "",
+        "heading_path": "",
+        "page": "",
+        "record_id": "REQ-BOOK-03",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "3986ab53ada79080804365fba6dea8a6ec4ec8947a3e2fa59dfe3f418b7cd7c9",
+        "char_start": 0,
+        "char_end": 74,
+        "content_hash": "3986ab53ada79080804365fba6dea8a6ec4ec8947a3e2fa59dfe3f418b7cd7c9"
+      },
+      "embedding": [
+        0.8077260827593087,
+        0.042511899092595194,
+        0.2900811938082965,
+        -0.2967497269992919,
+        0.30341826019028734,
+        0.2634070610443153,
+        0.11003079765142285,
+        0.0033342665954976505
+      ]
+    },
+    {
+      "id": "0ea2dbc9ea04a88d71170f49a5e23fb05a8991f987771792213ca777928a46f2",
+      "page_content": "A grooming booking holds a deposit of 15 studio credits.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-fixture",
+        "source_name": "PetPal Appointments fixture",
+        "source_version": "v1",
+        "source_date": "2026-11-02",
+        "section_id": "",
+        "section_title": "",
+        "heading_path": "",
+        "page": "",
+        "record_id": "REQ-BOOK-04",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "0ea2dbc9ea04a88d71170f49a5e23fb05a8991f987771792213ca777928a46f2",
+        "char_start": 100,
+        "char_end": 156,
+        "content_hash": "0ea2dbc9ea04a88d71170f49a5e23fb05a8991f987771792213ca777928a46f2"
+      },
+      "embedding": [
+        0.48763595190178316,
+        0.02566505010009385,
+        0.4619709018016893,
+        0.2959029305657879,
+        0.42875730755450897,
+        -0.49719744115475933,
+        0.1630485535770668,
+        0.054349517859022305
+      ]
+    },
+    {
+      "id": "8db4c1272a80f0237170ffe9c29d8ffd0ff34a91bc42b0601a84f137374a277d",
+      "page_content": "Grooming cancellation window covers REQ-BOOK-03 for Clover at Maple Whisker Studio.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-fixture",
+        "source_name": "PetPal Appointments fixture",
+        "source_version": "v1",
+        "source_date": "2026-11-02",
+        "section_id": "",
+        "section_title": "",
+        "heading_path": "",
+        "page": "",
+        "record_id": "TC-014",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "8db4c1272a80f0237170ffe9c29d8ffd0ff34a91bc42b0601a84f137374a277d",
+        "char_start": 200,
+        "char_end": 283,
+        "content_hash": "8db4c1272a80f0237170ffe9c29d8ffd0ff34a91bc42b0601a84f137374a277d"
+      },
+      "embedding": [
+        0.5148087542918748,
+        0.0270951975943092,
+        0.27838987332192194,
+        -0.376145096015116,
+        -0.3633944147942646,
+        0.0021251135368085573,
+        0.47815054578192706,
+        -0.39314600430958446
+      ]
+    }
+  ]
+}
