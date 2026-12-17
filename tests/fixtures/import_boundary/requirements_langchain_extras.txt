@@ -1,0 +1,3 @@
+# langchain==9.9.9
+requests==2.34.2  # langchain is only in this comment
+langchain[openai,community]>=0.2.0,<0.4
