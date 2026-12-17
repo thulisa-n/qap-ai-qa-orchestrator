@@ -5,10 +5,17 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /workspace
 
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin appuser
+
 COPY app/requirements.txt /workspace/app/requirements.txt
 RUN pip install --no-cache-dir -r /workspace/app/requirements.txt
 
 COPY app /workspace/app
+
+RUN mkdir -p /workspace/app/.data \
+    && chown -R appuser:appuser /workspace
+
+USER appuser
 
 EXPOSE 8000
 

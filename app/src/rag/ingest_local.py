@@ -26,11 +26,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Mapping
 
-from app.src.rag.chunker import ChunkMapError, chunk_text
-from app.src.rag.loader import repo_root as default_repo_root
+from app.src.rag.chunker import ChunkMapError, MAX_SOURCE_CHARS, chunk_text
+from app.src.rag.loader import LoaderError, read_file_bytes, repo_root as default_repo_root
 from app.src.rag.manifest import load_manifest, repo_manifest_path
 from app.src.rag.manifest_hash import sha256_file
-from app.src.rag.pdf_extract import PdfExtractError, chunk_pdf
+from app.src.rag.pdf_extract import (
+    MAX_PDF_BYTES,
+    PdfExtractError,
+    chunk_pdf,
+)
 
 if TYPE_CHECKING:
     from langchain_core.embeddings import Embeddings
@@ -42,6 +46,7 @@ OWNER_TENANT = "owner-notes"
 COPYRIGHT_HOLDER = "ISTQB"
 _TEXT_SUFFIXES = frozenset({".md", ".markdown", ".txt"})
 _SLUG = re.compile(r"[^a-z0-9]+")
+MAX_TEXT_FILE_BYTES = MAX_SOURCE_CHARS * 4
 
 _MISMATCH = (
     "The file does not match any listed manifest version. "
@@ -78,11 +83,18 @@ def ingest_file(
     """
     root = (repo_root or default_repo_root()).resolve()
     private = (root / "data" / "private").resolve()
-    source = path.expanduser().resolve()
+    candidate = path.expanduser()
+    if candidate.is_symlink():
+        raise IngestError(f"refusing to follow symlink: {path}")
+    source = candidate.resolve(strict=False)
     if not _is_inside(source, private):
         raise IngestError(f"{path} is outside data/private/.")
+    if source.is_symlink():
+        raise IngestError(f"refusing to follow symlink: {path}")
     if not source.is_file():
         raise IngestError(f"file not found: {path}")
+    if _path_has_symlink(source, private):
+        raise IngestError(f"refusing to follow symlink in path: {path}")
 
     chosen = _licence_class(source, private, licence_class)
     suffix = source.suffix.lower()
@@ -90,6 +102,13 @@ def ingest_file(
         raise IngestError("A licensed_reference file must be a PDF.")
     if chosen == OWNER and suffix != ".pdf" and suffix not in _TEXT_SUFFIXES:
         raise IngestError("An owner_private file must be PDF, Markdown, or text.")
+
+    max_bytes = MAX_PDF_BYTES if suffix == ".pdf" else MAX_TEXT_FILE_BYTES
+    size = source.stat().st_size
+    if size > max_bytes:
+        raise IngestError(
+            f"file exceeds size limit of {max_bytes} bytes ({size} bytes): {source}"
+        )
 
     digest = sha256_file(source)
     outcome = "owner"
@@ -278,7 +297,10 @@ def _chunk_source(path: Path, suffix: str, metadata: Mapping[str, str]) -> tuple
             raise IngestError(str(exc)) from exc
         return chunks, len(extraction.pages)
     try:
-        text = path.read_text(encoding="utf-8")
+        data = read_file_bytes(path, max_bytes=MAX_TEXT_FILE_BYTES)
+        text = data.decode("utf-8")
+    except LoaderError as exc:
+        raise IngestError(str(exc)) from exc
     except UnicodeError as exc:
         raise IngestError("The file is not valid UTF-8.") from exc
     if not text.strip():
@@ -290,6 +312,24 @@ def _chunk_source(path: Path, suffix: str, metadata: Mapping[str, str]) -> tuple
     if not chunks:
         raise IngestError("The file produced no chunks.")
     return chunks, None
+
+
+def _path_has_symlink(path: Path, root: Path) -> bool:
+    """Return True if ``path`` or any ancestor under ``root`` is a symlink."""
+    try:
+        current = path
+        while True:
+            if current.is_symlink():
+                return True
+            if current == root:
+                break
+            parent = current.parent
+            if parent == current:
+                break
+            current = parent
+    except OSError:
+        return True
+    return False
 
 
 def _jsonl_destination(path: Path, private: Path) -> Path:

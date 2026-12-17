@@ -32,6 +32,10 @@ _MAX_SECTION_CHARS = 160
 _MAX_RECORD_CHARS = 500
 _MAX_SINGLE_TITLE = 80
 
+MAX_PDF_BYTES = 25 * 1024 * 1024
+MAX_PDF_PAGES = 500
+MAX_PDF_CHARS = 2_000_000
+
 
 class PdfExtractError(ValueError):
     """Raised when a local PDF cannot be turned into chunks."""
@@ -48,12 +52,33 @@ class PdfExtraction:
 
 def extract_pdf(path: Path) -> PdfExtraction:
     """Read one PDF and return one document per page, plus joined Markdown."""
+    if path.is_symlink():
+        raise PdfExtractError(f"refusing to follow symlink: {path}")
+    if not path.is_file():
+        raise PdfExtractError(f"PDF not found: {path}")
+    size = path.stat().st_size
+    if size > MAX_PDF_BYTES:
+        raise PdfExtractError(
+            f"PDF exceeds size limit of {MAX_PDF_BYTES} bytes ({size} bytes)"
+        )
     try:
         reader = PdfReader(path)
+        page_count = len(reader.pages)
+        if page_count > MAX_PDF_PAGES:
+            raise PdfExtractError(
+                f"PDF exceeds page limit of {MAX_PDF_PAGES} ({page_count} pages)"
+            )
         raw_pages: list[str] = []
         pages: list[Document] = []
+        total_chars = 0
         for number, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
+            total_chars += len(text)
+            if total_chars > MAX_PDF_CHARS:
+                raise PdfExtractError(
+                    f"PDF exceeds character limit of {MAX_PDF_CHARS} "
+                    f"({total_chars} characters after page {number})"
+                )
             raw_pages.append(text)
             pages.append(Document(page_content=text, metadata={"page": number}))
     except PyPdfError as exc:
@@ -61,6 +86,11 @@ def extract_pdf(path: Path) -> PdfExtraction:
     if not pages:
         raise PdfExtractError("The PDF has no pages.")
     markdown, spans = _promote_pages(raw_pages)
+    if len(markdown) > MAX_PDF_CHARS:
+        raise PdfExtractError(
+            f"PDF Markdown exceeds character limit of {MAX_PDF_CHARS} "
+            f"({len(markdown)} characters)"
+        )
     return PdfExtraction(pages=tuple(pages), markdown=markdown, page_spans=spans)
 
 

@@ -28,10 +28,13 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
-from app.src.rag.loader import load_sample_documents
+from app.src.rag.loader import LoaderError, load_sample_documents
 
 CHUNK_SIZE = 1400
 CHUNK_OVERLAP = 210
+MAX_SOURCE_CHARS = 1_000_000
+MAX_CHUNK_COUNT = 10_000
+MAX_CLI_STDIN_BYTES = 2_000_000
 
 _HEADERS = (
     ("#", "h1"),
@@ -99,6 +102,7 @@ def chunk_text(source: str, metadata: Mapping[str, object]) -> list[Document]:
     Missing ``licence_class`` defaults to ``synthetic``. Missing
     ``source_file_hash`` is the SHA-256 of the UTF-8 text.
     """
+    _guard_source_size(source)
     meta = dict(metadata)
     meta.setdefault("licence_class", "synthetic")
     meta.setdefault("copyright_holder", "")
@@ -116,6 +120,7 @@ def chunk_document(document: Document) -> list[Document]:
     if missing:
         joined = ", ".join(missing)
         raise ValueError(f"document is missing metadata: {joined}")
+    _guard_source_size(document.page_content)
     return _chunk_source(
         document.page_content,
         tenant_id=str(metadata["tenant_id"]),
@@ -127,6 +132,23 @@ def chunk_document(document: Document) -> list[Document]:
         copyright_holder=str(metadata.get("copyright_holder") or ""),
         source_file_hash=str(metadata["source_file_hash"]),
     )
+
+
+def _guard_source_size(source: str) -> None:
+    if len(source) > MAX_SOURCE_CHARS:
+        raise ValueError(
+            f"source text exceeds limit of {MAX_SOURCE_CHARS} characters "
+            f"({len(source)} characters)"
+        )
+
+
+def _guard_chunk_count(chunks: list[Document]) -> list[Document]:
+    if len(chunks) > MAX_CHUNK_COUNT:
+        raise ValueError(
+            f"chunk count exceeds limit of {MAX_CHUNK_COUNT} "
+            f"({len(chunks)} chunks)"
+        )
+    return chunks
 
 
 def _chunk_source(
@@ -201,7 +223,7 @@ def _chunk_source(
 
     if source[: blocks[0].start].strip():
         raise ChunkMapError("source text before the first header block was not chunked")
-    return chunks
+    return _guard_chunk_count(chunks)
 
 
 def _split_section(section: str) -> list[tuple[int, int, str]]:
@@ -478,9 +500,16 @@ def _serialise(document: Document) -> dict[str, object]:
 
 def main() -> int:
     """Read a JSON request on stdin and write chunks as JSON."""
+    raw = sys.stdin.buffer.read(MAX_CLI_STDIN_BYTES + 1)
+    if len(raw) > MAX_CLI_STDIN_BYTES:
+        print(
+            f"chunker stdin exceeds limit of {MAX_CLI_STDIN_BYTES} bytes",
+            file=sys.stderr,
+        )
+        return 1
     try:
-        payload = json.load(sys.stdin)
-    except json.JSONDecodeError as exc:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
         print(f"chunker expected JSON on stdin: {exc}", file=sys.stderr)
         return 1
     mode = payload.get("mode")
@@ -489,17 +518,23 @@ def main() -> int:
             root = Path(payload["repo_root"]) if payload.get("repo_root") else None
             documents = chunk_samples(root)
         elif mode == "text":
-            documents = chunk_text(payload.get("text", ""), payload.get("metadata") or {})
+            text = payload.get("text", "")
+            if not isinstance(text, str):
+                print("chunker text mode requires a string 'text' field", file=sys.stderr)
+                return 1
+            documents = chunk_text(text, payload.get("metadata") or {})
         else:
             print("chunker mode must be 'samples' or 'text'", file=sys.stderr)
             return 1
-    except (OSError, UnicodeError, ValueError, ChunkMapError) as exc:
+    except (OSError, UnicodeError, ValueError, ChunkMapError, LoaderError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     json.dump(
         {
             "chunk_size": CHUNK_SIZE,
             "chunk_overlap": CHUNK_OVERLAP,
+            "max_source_chars": MAX_SOURCE_CHARS,
+            "max_chunk_count": MAX_CHUNK_COUNT,
             "chunks": [_serialise(document) for document in documents],
         },
         sys.stdout,

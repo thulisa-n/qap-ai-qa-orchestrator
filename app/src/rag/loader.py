@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from langchain_core.documents import Document
 
 LICENCE_CLASS = "synthetic"
+MAX_SAMPLE_FILE_BYTES = 2_000_000
+
+
+class LoaderError(ValueError):
+    """Raised when a sample path is unsafe or oversized."""
 
 
 @dataclass(frozen=True)
@@ -68,13 +74,14 @@ def load_sample_documents(root: Path | None = None) -> list[Document]:
     """Read each committed sample into a LangChain document.
 
     ``source_file_hash`` is the SHA-256 of the file bytes. Chunk offsets later
-    refer to the decoded UTF-8 text of those bytes.
+    refer to the decoded UTF-8 text of those bytes. Symlinks are rejected so a
+    planted link cannot pull unexpected content into the index.
     """
     base = (root or repo_root()).resolve()
     documents: list[Document] = []
     for spec in SAMPLES:
         path = base / spec.relative_path
-        data = path.read_bytes()
+        data = read_file_bytes(path, max_bytes=MAX_SAMPLE_FILE_BYTES)
         documents.append(
             Document(
                 page_content=data.decode("utf-8"),
@@ -91,3 +98,45 @@ def load_sample_documents(root: Path | None = None) -> list[Document]:
             )
         )
     return documents
+
+
+def iter_files(root: Path, *, suffixes: frozenset[str] | None = None) -> list[Path]:
+    """Walk ``root`` without following symlinks and return regular files.
+
+    Directory or file symlinks are skipped. Optional ``suffixes`` filters by
+    lower-cased file extension (including the leading dot).
+    """
+    base = root
+    if not base.is_dir() or base.is_symlink():
+        raise LoaderError(f"refusing to walk non-directory or symlink path: {base}")
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        current = Path(dirpath)
+        # Drop symlink directories so os.walk never descends into them.
+        dirnames[:] = sorted(
+            name for name in dirnames if not (current / name).is_symlink()
+        )
+        for name in sorted(filenames):
+            path = current / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            if suffixes is not None and path.suffix.lower() not in suffixes:
+                continue
+            found.append(path)
+    return found
+
+
+def read_file_bytes(path: Path, *, max_bytes: int) -> bytes:
+    """Read a regular file, rejecting symlinks and oversized inputs."""
+    if path.is_symlink():
+        raise LoaderError(f"refusing to follow symlink: {path}")
+    if not path.exists():
+        raise LoaderError(f"file not found: {path}")
+    if not path.is_file():
+        raise LoaderError(f"not a regular file: {path}")
+    size = path.stat().st_size
+    if size > max_bytes:
+        raise LoaderError(
+            f"file exceeds size limit of {max_bytes} bytes ({size} bytes): {path}"
+        )
+    return path.read_bytes()
