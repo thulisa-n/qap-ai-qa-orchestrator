@@ -1,0 +1,71 @@
+{
+  "tenant_id": "booknook",
+  "licence_class": "synthetic",
+  "embedder_id": "fixture:synthetic",
+  "chunks": [
+    {
+      "id": "35ba7d29f5d119f0041f701a05df3d86fc4164682eaceeadc1ea632d0d993081",
+      "page_content": "BookNook members reserve a chair and a lamp in the reading-room.",
+      "metadata": {
+        "tenant_id": "booknook",
+        "doc_id": "booknook-fixture",
+        "source_name": "BookNook fixture",
+        "source_version": "v1",
+        "source_date": "2026-11-02",
+        "section_id": "",
+        "section_title": "",
+        "heading_path": "",
+        "page": "",
+        "record_id": "REQ-ROOM-01",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "35ba7d29f5d119f0041f701a05df3d86fc4164682eaceeadc1ea632d0d993081",
+        "char_start": 0,
+        "char_end": 64,
+        "content_hash": "35ba7d29f5d119f0041f701a05df3d86fc4164682eaceeadc1ea632d0d993081"
+      },
+      "embedding": [
+        0.024850183709435994,
+        0.4721534904792838,
+        -0.009745170082131781,
+        -0.33718288484175896,
+        0.4580229938601928,
+        0.3176925446774954,
+        -0.3995519733674022,
+        0.43853265369592925
+      ]
+    },
+    {
+      "id": "c847405eccc0880109bf2fe58532f2c44a4b46311f9e8f551bbf18c05538ed14",
+      "page_content": "The reading-room closes when the last lamp is returned.",
+      "metadata": {
+        "tenant_id": "booknook",
+        "doc_id": "booknook-fixture",
+        "source_name": "BookNook fixture",
+        "source_version": "v1",
+        "source_date": "2026-11-02",
+        "section_id": "",
+        "section_title": "",
+        "heading_path": "",
+        "page": "",
+        "record_id": "REQ-ROOM-02",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "c847405eccc0880109bf2fe58532f2c44a4b46311f9e8f551bbf18c05538ed14",
+        "char_start": 100,
+        "char_end": 155,
+        "content_hash": "c847405eccc0880109bf2fe58532f2c44a4b46311f9e8f551bbf18c05538ed14"
+      },
+      "embedding": [
+        0.029738655833891105,
+        0.5650344608439309,
+        -0.29622033654150354,
+        -0.15627372085260421,
+        0.3568638700066933,
+        0.3008852237311335,
+        0.039651541111854795,
+        -0.5901082294881921
+      ]
+    }
+  ]
+}
