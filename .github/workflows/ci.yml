@@ -44,10 +44,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: app/requirements.txt
+          cache-dependency-path: app/requirements*.txt
 
       - name: Install backend dependencies
-        run: pip install -r app/requirements.txt
+        # One resolver pass so the core google-genai pin stays in place.
+        run: pip install -r app/requirements.txt -r app/requirements-rag.txt
 
       - name: Compile backend modules
         run: python -m py_compile app/src/*.py app/src/routers/*.py app/src/services/*.py app/src/stores/*.py app/src/governance/*.py app/src/agents/*.py app/src/domain/*.py

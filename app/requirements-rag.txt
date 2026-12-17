@@ -1,0 +1,12 @@
+# RAG dependencies. Exact pins, separate from app/requirements.txt.
+# langchain-google-genai 4.5.4 accepts google-genai>=3.3.0, so it installs
+# beside the core pin google-genai==3.6.1. 4.6.0 requires google-genai>=3.7.0.
+# The umbrella langchain package, langchain-community, torch, and
+# sentence-transformers are intentionally absent.
+langchain-core==1.9.5
+langchain-text-splitters==1.2.0
+langchain-google-genai==4.5.4
+langchain-ollama==1.2.0
+langgraph==1.3.4
+sqlite-vec==0.1.9
+pypdf==7.4.1

@@ -37,3 +37,6 @@ blob-report/
 # Do not commit sample or generated output.
 docs/metrics/*.json
 
+# Local-only documents and indexes.
+data/private/
+
