@@ -347,7 +347,8 @@ class TenantSqliteVecStore(VectorStore):
             text = text_list[index]
             prepared = self._prepare_metadata(meta_list[index], text)
             chunk_id = result_ids[index]
-            assert chunk_id is not None
+            if chunk_id is None:
+                raise RuntimeError(f"Missing chunk id for pending index {index}.")
             vector = vectors[index]
             if vector is None:
                 raise RuntimeError(f"Missing embedding for chunk {chunk_id}.")
