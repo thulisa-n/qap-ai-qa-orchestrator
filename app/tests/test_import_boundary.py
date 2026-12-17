@@ -233,9 +233,11 @@ def test_import_boundary_passes_on_current_tree():
     assert "app/src/services/llm_service.py" in scan.python_files
     assert "app/tests/import_boundary.py" in scan.python_files
     assert "evals/assertions.py" in scan.python_files
-    assert scan.requirements_files == ("app/requirements.txt",)
-    assert "app/requirements-rag.txt" not in scan.requirements_files
-    assert not (REPO_ROOT / "app" / "requirements-rag.txt").exists()
+    assert scan.requirements_files == (
+        "app/requirements-rag.txt",
+        "app/requirements.txt",
+    )
+    assert (REPO_ROOT / "app" / "requirements-rag.txt").is_file()
     assert scan.violations == ()
     enforce_import_boundary(REPO_ROOT)
 
