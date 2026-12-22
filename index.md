@@ -5,6 +5,7 @@ Use this page as the entry point for operating, extending, and presenting QAP.
 ## Start here
 
 - `README.md` - project overview, architecture, and quickstart.
+- `docs/rag.md` - RAG PetPal quickstart, local ISTQB ingest, version watcher, optional Langfuse.
 - `docs/go-live-checklist.md` - fastest path to run and demonstrate full flow.
 - `docs/jira-automation-rules.md` - Rule A/B/C setup and deterministic payloads.
 - `docs/implementation-checklist.md` - weekly execution plan for self-healing roadmap.
