@@ -70,7 +70,23 @@ class TenantHybridRetriever(BaseRetriever):
         fused = reciprocal_rank_fusion([vector_ids, keyword_ids], rrf_k=self.rrf_k)
 
         by_id: dict[str, Document] = {}
-        for document, score in vector_hits + keyword_hits:
+        vector_scores: dict[str, float] = {}
+        for document, score in vector_hits:
+            doc_id = str(document.metadata.get("id") or document.id)
+            vector_scores[doc_id] = float(score)
+            if doc_id not in by_id:
+                cloned = Document(
+                    page_content=document.page_content,
+                    metadata=dict(document.metadata),
+                    id=document.id,
+                )
+                by_id[doc_id] = cloned
+            by_id[doc_id].metadata["vector_score"] = float(score)
+            previous = by_id[doc_id].metadata.get("channel_score")
+            if previous is None or score > float(previous):
+                by_id[doc_id].metadata["channel_score"] = score
+
+        for document, score in keyword_hits:
             doc_id = str(document.metadata.get("id") or document.id)
             if doc_id not in by_id:
                 cloned = Document(
@@ -79,7 +95,7 @@ class TenantHybridRetriever(BaseRetriever):
                     id=document.id,
                 )
                 by_id[doc_id] = cloned
-            # Keep the best raw channel score seen for debugging.
+            by_id[doc_id].metadata["keyword_score"] = float(score)
             previous = by_id[doc_id].metadata.get("channel_score")
             if previous is None or score > float(previous):
                 by_id[doc_id].metadata["channel_score"] = score
@@ -91,6 +107,8 @@ class TenantHybridRetriever(BaseRetriever):
                 continue
             document.metadata["score"] = rrf_score
             document.metadata["rrf_score"] = rrf_score
+            if doc_id in vector_scores and "vector_score" not in document.metadata:
+                document.metadata["vector_score"] = vector_scores[doc_id]
             results.append(document)
         return results
 
