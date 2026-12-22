@@ -6,6 +6,7 @@ grounding check. LangChain and LangGraph stay inside ``app/src/rag/``.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Sequence, TypedDict
 
@@ -39,6 +40,7 @@ from app.src.rag.result import (
 )
 from app.src.rag.retriever import TenantHybridRetriever
 from app.src.rag.tenants import TenantSpec, get_tenant
+from app.src.rag.tracing import bind_trace_context, rag_span, trace_query
 from app.src.rag.vector_store import TenantSqliteVecStore
 from app.src.services.llm_service import wrap_untrusted
 
@@ -95,23 +97,30 @@ class AnswerGraph:
         tenant_id: str = "default",
         top_k: int = 5,
     ) -> QueryResult:
-        final = self._compiled.invoke(
-            {
-                "question": question,
-                "tenant_id": tenant_id,
-                "top_k": top_k,
-                "refused": False,
-                "refusal_reason": None,
-                "answer": None,
-                "citations": [],
-                "documents": [],
-                "fallback_used": False,
-            }
-        )
-        result = final.get("result")
-        if result is None:
-            raise RuntimeError("Answer graph finished without a result.")
-        return result
+        started = time.monotonic()
+        with trace_query(question=question, tenant_id=tenant_id, top_k=top_k) as trace:
+            final = self._compiled.invoke(
+                {
+                    "question": question,
+                    "tenant_id": tenant_id,
+                    "top_k": top_k,
+                    "refused": False,
+                    "refusal_reason": None,
+                    "answer": None,
+                    "citations": [],
+                    "documents": [],
+                    "fallback_used": False,
+                }
+            )
+            result = final.get("result")
+            if result is None:
+                raise RuntimeError("Answer graph finished without a result.")
+            try:
+                trace.finish(result, duration_s=time.monotonic() - started)
+            except Exception:
+                # Tracing must never change the query result.
+                return result
+            return result
 
 
 def build_answer_graph(
@@ -210,6 +219,11 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
             if deps.threshold is not None
             else threshold_for_embedder(deps.embedder_id)
         )
+        bind_trace_context(
+            licence_class=deps.tenant.licence_class,
+            tenant_id=tenant_id,
+            embedder_id=deps.embedder_id,
+        )
         return {
             "licence_class": deps.tenant.licence_class,
             "embedder_id": deps.embedder_id,
@@ -220,17 +234,35 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
     def retrieve(state: AnswerGraphState) -> dict[str, Any]:
         deps = hold["deps"]
         question = state["question"]
-        documents = deps.retriever.hybrid_search(question, k=state.get("top_k") or deps.top_k)
+        licence_class = state.get("licence_class")
+        with rag_span(
+            "retrieve",
+            metadata={"tenant_id": state.get("tenant_id"), "top_k": state.get("top_k")},
+            input={"question": question},
+            licence_class=licence_class,
+        ):
+            documents = deps.retriever.hybrid_search(
+                question, k=state.get("top_k") or deps.top_k
+            )
         return {"documents": documents}
 
     def grade(state: AnswerGraphState) -> dict[str, Any]:
         documents = state.get("documents") or []
-        result = grade_retrieval(
-            state["question"],
-            documents,
-            embedder_id=state.get("embedder_id") or hold["deps"].embedder_id,
-            threshold=state.get("threshold"),
-        )
+        licence_class = state.get("licence_class")
+        with rag_span(
+            "grade",
+            metadata={
+                "document_count": len(documents),
+                "threshold": state.get("threshold"),
+            },
+            licence_class=licence_class,
+        ):
+            result = grade_retrieval(
+                state["question"],
+                documents,
+                embedder_id=state.get("embedder_id") or hold["deps"].embedder_id,
+                threshold=state.get("threshold"),
+            )
         update: dict[str, Any] = {
             "best_vector_score": result.best_vector_score,
             "keyword_overlap": result.keyword_overlap,
@@ -246,54 +278,66 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
             return {}
         deps = hold["deps"]
         documents = state.get("documents") or []
+        licence_class = state.get("licence_class")
         human = _build_human_prompt(state["question"], documents)
-        try:
-            call = deps.chat.invoke(
-                system_and_human(grounding_prompt_instructions(), human)
-            )
-        except (ChatProviderError, ProviderConfigError):
+        with rag_span(
+            "answer",
+            metadata={"document_count": len(documents)},
+            licence_class=licence_class,
+        ):
+            try:
+                call = deps.chat.invoke(
+                    system_and_human(grounding_prompt_instructions(), human)
+                )
+            except (ChatProviderError, ProviderConfigError):
+                return {
+                    "refused": True,
+                    "refusal_reason": "no_provider_available",
+                    "provider_name": None,
+                    "provider_model": None,
+                    "fallback_used": False,
+                }
             return {
-                "refused": True,
-                "refusal_reason": "no_provider_available",
-                "provider_name": None,
-                "provider_model": None,
-                "fallback_used": False,
+                "model_raw": call.text,
+                "provider_name": call.provider,
+                "provider_model": call.model,
+                "fallback_used": call.fallback_used,
             }
-        return {
-            "model_raw": call.text,
-            "provider_name": call.provider,
-            "provider_model": call.model,
-            "fallback_used": call.fallback_used,
-        }
 
     def grounding_node(state: AnswerGraphState) -> dict[str, Any]:
         if state.get("refused"):
             return {}
         documents = state.get("documents") or []
-        try:
-            parsed = parse_model_answer(state.get("model_raw") or "")
-            outcome = check_grounding(parsed, documents)
-        except ValueError as exc:
+        licence_class = state.get("licence_class")
+        with rag_span(
+            "grounding",
+            metadata={"document_count": len(documents)},
+            licence_class=licence_class,
+        ):
+            try:
+                parsed = parse_model_answer(state.get("model_raw") or "")
+                outcome = check_grounding(parsed, documents)
+            except ValueError as exc:
+                return {
+                    "refused": True,
+                    "refusal_reason": "ungrounded_answer",
+                    "answer": None,
+                    "citations": [],
+                    "detail": str(exc),
+                }
+            if not outcome.ok:
+                # A fallback answer that fails grounding is refused; do not try
+                # another provider.
+                return {
+                    "refused": True,
+                    "refusal_reason": outcome.refusal_reason,
+                    "answer": None,
+                    "citations": [],
+                }
             return {
-                "refused": True,
-                "refusal_reason": "ungrounded_answer",
-                "answer": None,
-                "citations": [],
-                "detail": str(exc),
+                "answer": outcome.answer,
+                "citations": list(outcome.citations),
             }
-        if not outcome.ok:
-            # A fallback answer that fails grounding is refused; do not try
-            # another provider.
-            return {
-                "refused": True,
-                "refusal_reason": outcome.refusal_reason,
-                "answer": None,
-                "citations": [],
-            }
-        return {
-            "answer": outcome.answer,
-            "citations": list(outcome.citations),
-        }
 
     def quote_limits_node(state: AnswerGraphState) -> dict[str, Any]:
         if state.get("refused"):
