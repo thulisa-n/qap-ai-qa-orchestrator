@@ -1,0 +1,91 @@
+name: ISTQB CTFL version watch
+
+on:
+  schedule:
+    # Monday 04:00 UTC (06:00 SAST)
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: istqb-version-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Check CTFL page version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: app/requirements.txt
+
+      - name: Install runtime deps for the watcher
+        # Watcher needs requests only (plus the stdlib). Keep the pin exact.
+        run: pip install "requests==2.34.2"
+
+      - name: Configure git identity
+        run: |
+          git config user.name "qap-istqb-watcher"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run page/version check (no PDF download)
+        id: watch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p .istqb-watch
+          PYTHONPATH=. python -m app.src.rag.istqb_watcher \
+            --repo-root . \
+            --summary "${GITHUB_STEP_SUMMARY}" \
+            --artifact-dir .istqb-watch \
+            --json-out .istqb-watch/result.json
+          outcome="$(python -c 'import json; print(json.load(open(".istqb-watch/result.json"))["outcome"])')"
+          version="$(python -c 'import json; print(json.load(open(".istqb-watch/result.json")).get("parsed_version") or "")')"
+          branch="$(python -c 'import json; print(json.load(open(".istqb-watch/result.json")).get("branch") or "")')"
+          echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+
+      - name: Open manifest review PR when a new version is detected
+        if: steps.watch.outputs.outcome == 'new_version'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BRANCH="${{ steps.watch.outputs.branch }}"
+          TITLE="$(tr -d '\n' < .istqb-watch/pr-title.txt)"
+          # If an open PR for this title already exists, drop the local edit and stop.
+          if gh pr list --state open --json title --jq ".[].title" | grep -Fxq "$TITLE"; then
+            echo "Open PR already exists for: $TITLE"
+            git checkout -- app/rag_manifest/istqb_manifest.json
+            exit 0
+          fi
+          git checkout -B "$BRANCH"
+          git add -- app/rag_manifest/istqb_manifest.json
+          # Refuse to stage anything else.
+          staged="$(git diff --cached --name-only)"
+          if [ "$staged" != "app/rag_manifest/istqb_manifest.json" ]; then
+            echo "Refusing to commit unexpected paths:"
+            printf '%s\n' "$staged"
+            exit 1
+          fi
+          git commit -m "$TITLE"
+          git push -u origin "$BRANCH"
+          gh pr create \
+            --title "$TITLE" \
+            --body-file .istqb-watch/pr-body.md \
+            --base main \
+            --head "$BRANCH"
