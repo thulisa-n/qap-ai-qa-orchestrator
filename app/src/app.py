@@ -44,7 +44,16 @@ app.include_router(dashboard_router)
 
 
 def _include_rag_router(application: FastAPI) -> None:
-    """Mount ``/rag`` without a static import of ``app.src.rag`` (import guard)."""
+    """Mount ``/rag`` without a static import of ``app.src.rag`` (import guard).
+
+    Jobs that install only ``app/requirements.txt`` (for example DynamoDB store
+    tests) keep serving the existing routes. RAG extras stay in
+    ``app/requirements-rag.txt``.
+    """
+    try:
+        importlib.import_module("langchain_core")
+    except ImportError:
+        return
     module = importlib.import_module("app.src.rag.http_router")
     application.include_router(module.router)
 
