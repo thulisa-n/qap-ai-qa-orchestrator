@@ -1,0 +1,23 @@
+{
+  "vector_only": {
+    "recall_at_1": 0.18,
+    "recall_at_3": 0.28,
+    "recall_at_5": 0.5,
+    "hit_rate_at_5": 0.55,
+    "mrr_at_10": 0.38
+  },
+  "keyword_only": {
+    "recall_at_1": 0.54,
+    "recall_at_3": 0.82,
+    "recall_at_5": 0.92,
+    "hit_rate_at_5": 0.96,
+    "mrr_at_10": 0.75
+  },
+  "hybrid": {
+    "recall_at_1": 0.26,
+    "recall_at_3": 0.6,
+    "recall_at_5": 0.84,
+    "hit_rate_at_5": 0.84,
+    "mrr_at_10": 0.55
+  }
+}

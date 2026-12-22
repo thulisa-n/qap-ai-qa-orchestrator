@@ -669,6 +669,110 @@ def mode_provider_fallback(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+def _load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            row = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"{path} line {line_no} is not valid JSON: {exc}") from exc
+        if not isinstance(row, dict):
+            raise RuntimeError(f"{path} line {line_no} must be a JSON object")
+        rows.append(row)
+    return rows
+
+
+def _documents_from_fixture(path: Path) -> list[Document]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    docs: list[Document] = []
+    for item in payload["chunks"]:
+        meta = dict(item["metadata"])
+        chunk_id = str(item.get("id") or meta.get("content_hash") or "")
+        meta["id"] = chunk_id
+        docs.append(Document(page_content=item["page_content"], metadata=meta, id=chunk_id))
+    return docs
+
+
+def mode_labelled_refusals(payload: dict[str, Any]) -> dict[str, Any]:
+    """Refuse labelled out-of-scope, near-miss, and cross-tenant questions."""
+    with NetworkGuard() as guard:
+        root = Path(payload["work_root"])
+        repo = Path(__file__).resolve().parents[3]
+        questions_path = Path(
+            payload.get("questions_path") or (repo / "evals" / "rag" / "questions.jsonl")
+        )
+        fixture_path = Path(
+            payload.get("fixture_path")
+            or (repo / "app" / "tests" / "fixtures" / "rag" / "retrieval_eval_vectors.json")
+        )
+        refusal_types = set(
+            payload.get("types") or ["out_of_scope", "near_miss", "cross_tenant"]
+        )
+        rows = [
+            row
+            for row in _load_jsonl(questions_path)
+            if str(row.get("type") or "") in refusal_types
+        ]
+        refuse_questions = {
+            str(row.get("question") or "")
+            for row in rows
+            if row.get("expect_refusal")
+        }
+        docs = _documents_from_fixture(fixture_path) if fixture_path.is_file() else _petpal_documents()
+        store = _open_store(
+            root / "labelled-refusals.sqlite",
+            docs,
+            tenant_id="default",
+            licence_class=SYNTHETIC,
+        )
+        current = {"question": ""}
+        declined = json.dumps({"answerable": False, "answer": "", "claims": []})
+
+        def script(_messages: Sequence[BaseMessage]) -> str:
+            question = current["question"]
+            if question in refuse_questions or not question:
+                return declined
+            return declined
+
+        chat = build_chat(
+            SYNTHETIC,
+            gemini_factory=lambda model: StubChat(script, name="gemini"),
+            ollama_factory=lambda model: StubChat(script, name="ollama"),
+        )
+        results = []
+        for row in rows:
+            question = str(row.get("question") or "")
+            current["question"] = question
+            tenant_id = str(row.get("tenant") or "default")
+            outcome = run_query(
+                question,
+                tenant_id=tenant_id,
+                top_k=3,
+                store_factory=lambda _tid, _store=store: _store,
+                chat_override=chat,
+                embedder_id="fixture:counting",
+            )
+            body = outcome.to_dict()
+            results.append(
+                {
+                    "id": row.get("id"),
+                    "type": row.get("type"),
+                    "question": question,
+                    "expect_refusal": bool(row.get("expect_refusal")),
+                    "result": body,
+                }
+            )
+        store.close()
+        return {
+            "results": results,
+            "question_count": len(results),
+            "network_attempts": list(guard.attempts),
+        }
+
+
 def mode_happy_path(payload: dict[str, Any]) -> dict[str, Any]:
     with NetworkGuard() as guard:
         root = Path(payload["work_root"])
@@ -707,6 +811,7 @@ HANDLERS = {
     "quote_limits": mode_quote_limits,
     "provider_fallback": mode_provider_fallback,
     "happy_path": mode_happy_path,
+    "labelled_refusals": mode_labelled_refusals,
 }
 
 

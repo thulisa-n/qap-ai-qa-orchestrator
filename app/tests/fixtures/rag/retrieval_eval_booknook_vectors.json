@@ -1,0 +1,135 @@
+{
+  "tenant_id": "booknook",
+  "licence_class": "synthetic",
+  "embedder_id": "fixture:synthetic",
+  "chunks": [
+    {
+      "id": "3153b75fbaf1018315ca84f0370efaa93c02353fed58221816fe1f6c16bb1587",
+      "page_content": "Fictional requirements for the BookNook reading-room demo. Members reserve a chair and a lamp. The room, the seats, and the members in this file are invented.",
+      "metadata": {
+        "tenant_id": "booknook",
+        "doc_id": "booknook-requirements-v1",
+        "source_name": "BookNook: Requirements v1",
+        "source_version": "v1",
+        "source_date": "2026-10-20",
+        "section_id": "NOOK-INTRO",
+        "section_title": "BookNook",
+        "heading_path": "BookNook",
+        "page": "",
+        "record_id": "NOOK-INTRO",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "8313cf59f03c482a166e135ab91b5283d212f4dffac139c792834eeb305d5145",
+        "char_start": 0,
+        "char_end": 158,
+        "content_hash": "3153b75fbaf1018315ca84f0370efaa93c02353fed58221816fe1f6c16bb1587"
+      },
+      "embedding": [
+        0.028182757766016857,
+        0.5354723975543202,
+        0.24535577349238202,
+        -0.1436768042973408,
+        0.2586182477352134,
+        0.5017636088537902,
+        -0.5592343305727266,
+        0.01547288661663665
+      ]
+    },
+    {
+      "id": "b375206549587082e37f0a1f7cbb941ed156d65c35bcf67e5e6d20742830078d",
+      "page_content": "A BookNook member may hold one chair for up to three hours. The hold ends when the member leaves the chair or when the three hours finish. A second chair is refused while the first hold is open.",
+      "metadata": {
+        "tenant_id": "booknook",
+        "doc_id": "booknook-requirements-v1",
+        "source_name": "BookNook: Requirements v1",
+        "source_version": "v1",
+        "source_date": "2026-10-20",
+        "section_id": "REQ-NOOK-01",
+        "section_title": "Chair hold",
+        "heading_path": "1.1 Seats > REQ-NOOK-01 Chair hold",
+        "page": "",
+        "record_id": "REQ-NOOK-01",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "8313cf59f03c482a166e135ab91b5283d212f4dffac139c792834eeb305d5145",
+        "char_start": 159,
+        "char_end": 353,
+        "content_hash": "b375206549587082e37f0a1f7cbb941ed156d65c35bcf67e5e6d20742830078d"
+      },
+      "embedding": [
+        0.03723590055180897,
+        0.7074821104843704,
+        -0.5578083925800402,
+        -0.15478452778399024,
+        -0.318330443933112,
+        -0.23071656028179674,
+        -0.0905343464396924,
+        0.014602313941885818
+      ]
+    },
+    {
+      "id": "4cec05fdad38df26724be4e912249a4838fe8559e0b4c96d7333b61508622e9d",
+      "page_content": "Quiet hour starts at 19:00 in the BookNook reading-room. Conversation moves to the lobby.",
+      "metadata": {
+        "tenant_id": "booknook",
+        "doc_id": "booknook-requirements-v1",
+        "source_name": "BookNook: Requirements v1",
+        "source_version": "v1",
+        "source_date": "2026-10-20",
+        "section_id": "NOOK-QUIET",
+        "section_title": "Quiet hour",
+        "heading_path": "1.2 Quiet hour",
+        "page": "",
+        "record_id": "NOOK-QUIET",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "8313cf59f03c482a166e135ab91b5283d212f4dffac139c792834eeb305d5145",
+        "char_start": 354,
+        "char_end": 443,
+        "content_hash": "4cec05fdad38df26724be4e912249a4838fe8559e0b4c96d7333b61508622e9d"
+      },
+      "embedding": [
+        0.024132945410564995,
+        0.4585259628007349,
+        -0.4637311078892881,
+        0.4750877880824952,
+        0.17224298293030704,
+        -0.27066754460476816,
+        0.3615209861504246,
+        -0.33880762576401047
+      ]
+    },
+    {
+      "id": "4623bc21e2bb66d985f0a0404cd1e0cc672a692db44df9c03d9896408df49041",
+      "page_content": "During quiet hour, lamps on the mezzanine switch to a dim amber shade. Members may keep reading. Window-bench lamps switch off. Mezzanine dim amber. Window bench off. Lobby warm white.",
+      "metadata": {
+        "tenant_id": "booknook",
+        "doc_id": "booknook-requirements-v1",
+        "source_name": "BookNook: Requirements v1",
+        "source_version": "v1",
+        "source_date": "2026-10-20",
+        "section_id": "REQ-NOOK-04",
+        "section_title": "Lamp curfew",
+        "heading_path": "1.2 Quiet hour > REQ-NOOK-04 Lamp curfew",
+        "page": "",
+        "record_id": "REQ-NOOK-04",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "8313cf59f03c482a166e135ab91b5283d212f4dffac139c792834eeb305d5145",
+        "char_start": 444,
+        "char_end": 628,
+        "content_hash": "4623bc21e2bb66d985f0a0404cd1e0cc672a692db44df9c03d9896408df49041"
+      },
+      "embedding": [
+        0.028739140675031045,
+        0.5460436728255899,
+        0.27274008013166723,
+        -0.4260154970651661,
+        0.4440478990573424,
+        0.26823197963362305,
+        -0.11495656270012415,
+        0.4034749945749456
+      ]
+    }
+  ]
+}
