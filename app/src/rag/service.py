@@ -91,6 +91,7 @@ class OfflineGroundedChat:
             return json.dumps({"answerable": False, "suggestions": []})
         # Out-of-scope targets in the stand-in guide should refuse.
         lowered = text.lower()
+        # Stand-in FL-5.1 / FL-C.9 out-of-scope cues (target or retrieved text).
         if any(
             token in lowered
             for token in (
@@ -99,6 +100,10 @@ class OfflineGroundedChat:
                 "marketing copy",
                 "world cup",
                 "penetration",
+                "accessibility audit",
+                "performance tuning",
+                "boarding",
+                "kennel",
             )
         ):
             return json.dumps({"answerable": False, "suggestions": []})

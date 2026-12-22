@@ -77,6 +77,115 @@ Call the `qap_search_docs` tool from an MCP host with query `grooming cancellati
 
 Unset `QAP_RAG_OFFLINE`. Synthetic PetPal may use Gemini (`GEMINI_API_KEY`) with Ollama fallback. Private licence classes never use Gemini (see below).
 
+## Technique suggestions (`POST /rag/techniques`)
+
+Read-only suggestions grounded in a **reference** tenant (licensed syllabi locally, or the committed synthetic stand-in under `app/rag_samples/reference-standin/` for offline tests and CI). Suggestions cite short quotes; uncovered targets are refused. This path never writes, decides, or changes a governance gate, and it never searches code, tickets, or generated test artifacts.
+
+Seed the stand-in into a private index (offline), then call the API with `X-Tenant-Id: istqb-reference`:
+
+```bash
+export QAP_RAG_OFFLINE=1
+export QAP_RAG_INDEX_ROOT="$(pwd)/.rag-index"
+PYTHONPATH=. python - <<'PY'
+from app.src.rag.service import seed_reference_standin
+print(seed_reference_standin())
+PY
+
+curl -sS -X POST http://127.0.0.1:8000/rag/techniques \
+  -H "X-API-Key: $API_AUTH_TOKEN" \
+  -H "X-Tenant-Id: istqb-reference" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "targetType": "booking form with price bands and date limits",
+    "details": "Need cases for credit bands and notice windows.",
+    "maxSuggestions": 3
+  }'
+```
+
+Sample covered response:
+
+```json
+{
+  "refused": false,
+  "refusalReason": null,
+  "suggestions": [
+    {
+      "technique": "Boundary probes",
+      "whyRelevant": "The reference notes on Edges of a range support this approach for the target.",
+      "citations": [
+        {
+          "sourceName": "Synthetic Technique Stand-in Guide",
+          "sourceVersion": "v1.0",
+          "sectionId": "4.3",
+          "sectionTitle": "Edges of a range",
+          "recordId": "FL-4.3.1",
+          "quote": "For numeric or date limits, place cases on the lowest allowed value"
+        }
+      ]
+    }
+  ],
+  "provider": {"name": "offline", "model": "offline", "fallbackUsed": false}
+}
+```
+
+Sample refusal (uncovered target):
+
+```json
+{
+  "refused": true,
+  "refusalReason": "model_declined",
+  "suggestions": [],
+  "provider": {"name": "offline", "model": "offline", "fallbackUsed": false}
+}
+```
+
+Request fields: `targetType` (required), optional `details`, optional `maxSuggestions` (1–5, default 3). Synthetic demo tenants are rejected (`422`).
+
+### MCP `qap_suggest_test_techniques`
+
+Same read-only behaviour as the HTTP route. With `QAP_RAG_OFFLINE=1` and a seeded reference index:
+
+```bash
+export QAP_RAG_OFFLINE=1
+export QAP_MCP_TENANT=istqb-reference
+PYTHONPATH=. python -m app.src.rag.mcp_server
+```
+
+Call `qap_suggest_test_techniques` with `targetType` (and optional `details` / `maxSuggestions`). The tool lists beside `qap_search_docs`.
+
+### Read-only `reference_lookup` (v2 import boundary)
+
+The core loop may import only `app.src.rag.reference_lookup` from the RAG package:
+
+```python
+from app.src.rag.reference_lookup import qap_suggest_test_techniques
+
+payload = qap_suggest_test_techniques(
+    "booking form with price bands and date limits",
+    details="Credit bands and notice windows",
+    max_suggestions=3,
+)
+```
+
+LangChain / LangGraph stay inside `app/src/rag/`. `app/tests/test_import_boundary.py` enforces the boundary. Governance policy files remain the source of truth for gates.
+
+### Technique-suggestion evals (local)
+
+Labelled set: `evals/rag/techniques_questions.jsonl` (covered, uncovered, near-miss, planted-instruction) against `app/rag_samples/reference-standin/` only — no syllabus text.
+
+```bash
+# Offline pytest (NetworkGuard / fakes; no live network)
+PYTHONPATH=. python -m pytest app/tests/test_rag_techniques_eval.py -q
+
+# Optional live Promptfoo gate (needs GEMINI_API_KEY; 8 live calls)
+export GEMINI_API_KEY=your_key_here
+export PYTHONPATH=.
+npm ci --prefix evals
+npx --prefix evals promptfoo eval -c evals/rag_techniques.promptfooconfig.yaml --max-concurrency 1
+```
+
+CI runs the technique Promptfoo config additively from `.github/workflows/llm-evals.yml` when the `rag` path filter matches (same Gemini secret as the PetPal RAG gate).
+
 ## Local ISTQB / private notes
 
 Licensed syllabi and owner notes stay on your machine. They are never committed.

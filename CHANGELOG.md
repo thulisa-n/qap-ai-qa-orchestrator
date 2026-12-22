@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12 - Technique-suggestion evals and docs
+
+- Added labelled technique-suggestion eval questions (`evals/rag/techniques_questions.jsonl`) and retrieval floors against the synthetic stand-in reference corpus.
+- Added offline pytest coverage (`app/tests/test_rag_techniques_eval.py`) for retrieval floors, citations, quote limits, and refusals (no live network).
+- Added Promptfoo technique-suggestion gate (`evals/rag_techniques.promptfooconfig.yaml`, 8 live calls) and wired it additively into `llm-evals.yml`.
+- Documented `POST /rag/techniques`, MCP `qap_suggest_test_techniques`, `reference_lookup`, and how to run the technique evals in `docs/rag.md` / README.
+
 ## 2026-03 - ISTQB CTFL version watcher and RAG docs
 
 - Added a page/version-only ISTQB CTFL watcher (`app/src/rag/istqb_watcher.py`) and weekly GitHub Actions workflow (no PDF download).

@@ -250,11 +250,15 @@ def offline_technique_payload(
         if len(suggestions) >= max_suggestions:
             break
         chunk_id = str(document.metadata.get("id") or document.id or "")
-        quote = document.page_content[:120].strip()
+        body = (document.page_content or "").strip()
+        quote = body[:120].strip()
         section_id = str(document.metadata.get("section_id") or "").strip()
         section_title = str(document.metadata.get("section_title") or "").strip()
         record_id = str(document.metadata.get("record_id") or "").strip()
         if not chunk_id or len(quote) < 8:
+            continue
+        # Skip whole-section quotes: licensed_reference grounding refuses them.
+        if quote == body:
             continue
         if not (section_id or section_title or record_id):
             continue
@@ -276,15 +280,22 @@ def offline_technique_payload(
 
 
 def _technique_label_for(document: Document) -> str:
+    """Label from the synthetic stand-in section titles (not syllabus names)."""
     title = str(document.metadata.get("section_title") or "").lower()
     record = str(document.metadata.get("record_id") or "").upper()
     text = f"{title} {document.page_content[:80]}".lower()
     if "boundary" in text or "edge" in text or "4.3" in record:
-        return "Boundary value analysis"
+        return "Boundary probes"
     if "decision" in text or "combin" in text or "4.4" in record or "C.2" in record:
-        return "Decision table testing"
-    if "state" in text or "transition" in text or "lifecycle" in text or "4.5" in record:
-        return "State transition testing"
+        return "Decision tables"
+    if (
+        "state" in text
+        or "transition" in text
+        or "lifecycle" in text
+        or "4.5" in record
+        or "C.3" in record
+    ):
+        return "State moves"
     if "partition" in text or "equivalence" in text or "band" in text or "4.2" in record:
-        return "Equivalence partitioning"
-    return "Equivalence partitioning"
+        return "Equivalence groups"
+    return "Equivalence groups"
