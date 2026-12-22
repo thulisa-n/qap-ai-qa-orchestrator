@@ -142,3 +142,38 @@ class QueryResponse(BaseModel):
     citations: list[dict[str, Any]] = Field(default_factory=list)
     retrieval: dict[str, Any] | None = None
     provider: dict[str, Any] | None = None
+
+
+MAX_TARGET_TYPE_CHARS = 300
+MIN_TARGET_TYPE_CHARS = 3
+MAX_DETAILS_CHARS = 1_000
+MAX_SUGGESTIONS = 5
+DEFAULT_MAX_SUGGESTIONS = 3
+
+
+class TechniquesRequest(BaseModel):
+    """Suggest test techniques for a proof-of-concept or feature target."""
+
+    targetType: str = Field(
+        min_length=MIN_TARGET_TYPE_CHARS, max_length=MAX_TARGET_TYPE_CHARS
+    )
+    details: str | None = Field(default=None, max_length=MAX_DETAILS_CHARS)
+    maxSuggestions: int = Field(
+        default=DEFAULT_MAX_SUGGESTIONS, ge=1, le=MAX_SUGGESTIONS
+    )
+
+    @field_validator("details")
+    @classmethod
+    def empty_details_to_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class TechniquesResponse(BaseModel):
+    refused: bool
+    refusalReason: RefusalReason | None = None
+    suggestions: list[dict[str, Any]] = Field(default_factory=list)
+    provider: dict[str, Any] | None = None
+    retrieval: dict[str, Any] | None = None

@@ -1,9 +1,10 @@
-"""Static import boundary ahead of the read-only RAG module.
+"""Static import boundary for the read-only RAG module (v2).
 
 The core loop stays on the raw google-genai SDK. LangChain and LangGraph
-may be imported only from ``app/src/rag/``. The one exception outside that
-directory is ``app/src/routers/jira.py`` importing
-``app.src.rag.reference_lookup`` (absolute or relative). Code under
+may be imported only from ``app/src/rag/``. Outside that directory, the only
+allowed RAG import is ``app.src.rag.reference_lookup`` from the core loop
+(``app/src/routers/jira.py`` and ``app/src/agents/``). Every other
+``app.src.rag.*`` import outside ``app/src/rag/`` fails. Code under
 ``app/src/rag/`` may not import the core loop's routers (``app.src.routers``)
 or agents (``app.src.agents``).
 
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CORE_LOOP = "app/src/routers/jira.py"
+CORE_LOOP_AGENTS_DIR = "app/src/agents"
 RAG_DIR = "app/src/rag"
 RAG_REQUIREMENTS = "app/requirements-rag.txt"
 RAG_MODULE = "app.src.rag"
@@ -191,7 +193,7 @@ def _python_violations(repo_root: Path, path: Path) -> list[BoundaryViolation]:
         return [BoundaryViolation(location, exc.lineno or 1, "unparsed-python", exc.msg)]
 
     inside_rag = location == RAG_DIR or location.startswith(RAG_DIR + "/")
-    is_core_loop = location == CORE_LOOP
+    is_core_loop = _is_core_loop_path(location)
     package = ".".join(rel.parent.parts)
     violations: list[BoundaryViolation] = []
     for node in ast.walk(tree):
@@ -312,6 +314,13 @@ def _only_reference_lookup(base: str, names: list[str]) -> bool:
     if base == REFERENCE_LOOKUP or base.startswith(REFERENCE_LOOKUP + "."):
         return True
     return base == RAG_MODULE and bool(names) and all(name == "reference_lookup" for name in names)
+
+
+def _is_core_loop_path(location: str) -> bool:
+    """v2: jira router and every module under ``app/src/agents/``."""
+    if location == CORE_LOOP:
+        return True
+    return location.startswith(CORE_LOOP_AGENTS_DIR + "/") and location.endswith(".py")
 
 
 def _is_core_surface(module: str) -> bool:

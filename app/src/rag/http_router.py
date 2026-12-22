@@ -18,6 +18,8 @@ from app.src.rag.schemas import (
     QueryResponse,
     SearchRequest,
     SearchResponse,
+    TechniquesRequest,
+    TechniquesResponse,
 )
 from app.src.rag.service import (
     RagServiceError,
@@ -26,6 +28,7 @@ from app.src.rag.service import (
     list_documents,
     query_documents,
     search_documents,
+    suggest_techniques,
 )
 from app.src.security import require_api_key
 
@@ -129,3 +132,20 @@ def post_query(
     except RagServiceError as exc:
         _raise_service_error(exc)
     return QueryResponse(**payload)
+
+
+@router.post("/techniques", response_model=TechniquesResponse)
+def post_techniques(
+    body: TechniquesRequest,
+    tenant_id: str | None = Depends(_tenant_header),
+) -> TechniquesResponse:
+    try:
+        payload = suggest_techniques(
+            body.targetType,
+            details=body.details,
+            max_suggestions=body.maxSuggestions,
+            tenant_id=tenant_id,
+        )
+    except RagServiceError as exc:
+        _raise_service_error(exc)
+    return TechniquesResponse(**payload)

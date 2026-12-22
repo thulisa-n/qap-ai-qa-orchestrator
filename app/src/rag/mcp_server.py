@@ -1,7 +1,11 @@
-"""Stdio MCP server exposing read-only ``qap_search_docs``.
+"""Stdio MCP server exposing read-only RAG tools.
 
 Run with ``python -m app.src.rag.mcp_server``. The tenant is fixed at
-start-up by ``QAP_MCP_TENANT`` (default ``default``). No model call.
+start-up by ``QAP_MCP_TENANT`` (default ``default``).
+
+Tools:
+- ``qap_search_docs`` — retrieval only, no model call
+- ``qap_suggest_test_techniques`` — technique suggestions with citations
 """
 
 from __future__ import annotations
@@ -11,8 +15,8 @@ from typing import Any
 
 from mcp.server import MCPServer
 
-from app.src.rag.schemas import SearchRequest
-from app.src.rag.service import mcp_tenant_from_env, search_documents
+from app.src.rag.schemas import SearchRequest, TechniquesRequest
+from app.src.rag.service import mcp_tenant_from_env, search_documents, suggest_techniques
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +73,45 @@ def qap_search_docs(
         "belowThreshold": payload["belowThreshold"],
         "tenantId": payload["tenantId"],
         "embedder": payload["embedder"],
+    }
+
+
+@mcp.tool(
+    name="qap_suggest_test_techniques",
+    description=(
+        "Suggest relevant test techniques for a proof-of-concept or feature "
+        "target, with citations from the reference library. Read-only; never "
+        "writes, decides, or changes a governance gate."
+    ),
+)
+def qap_suggest_test_techniques(
+    targetType: str,
+    details: str | None = None,
+    maxSuggestions: int = 3,
+) -> dict[str, Any]:
+    """Suggest cited techniques. Inputs match the design's MCP tool contract."""
+    request = TechniquesRequest(
+        targetType=targetType,
+        details=details,
+        maxSuggestions=maxSuggestions,
+    )
+    payload = suggest_techniques(
+        request.targetType,
+        details=request.details,
+        max_suggestions=request.maxSuggestions,
+        tenant_id=MCP_TENANT_ID,
+    )
+    logger.info(
+        "MCP qap_suggest_test_techniques tenant=%s refused=%s suggestions=%s",
+        MCP_TENANT_ID,
+        payload.get("refused"),
+        len(payload.get("suggestions") or []),
+    )
+    return {
+        "refused": payload["refused"],
+        "refusalReason": payload.get("refusalReason"),
+        "suggestions": payload.get("suggestions") or [],
+        "provider": payload.get("provider"),
     }
 
 

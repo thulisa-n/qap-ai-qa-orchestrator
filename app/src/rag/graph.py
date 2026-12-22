@@ -2,6 +2,9 @@
 
 Linear with early exits. No loops, no agents, and no retry of a failed
 grounding check. LangChain and LangGraph stay inside ``app/src/rag/``.
+
+Technique suggestions reuse the same graph with a different prompt and
+output shape (``mode="techniques"``).
 """
 
 from __future__ import annotations
@@ -35,22 +38,35 @@ from app.src.rag.result import (
     QueryResult,
     RefusalReason,
     RetrievalInfo,
+    TechniqueResult,
+    TechniqueSuggestion,
     answered_result,
+    answered_technique_result,
     refused_result,
+    refused_technique_result,
 )
 from app.src.rag.retriever import TenantHybridRetriever
 from app.src.rag.tenants import TenantSpec, get_tenant
+from app.src.rag.techniques import (
+    build_technique_question,
+    ground_technique_answer,
+    parse_technique_model_answer,
+    technique_prompt_instructions,
+)
 from app.src.rag.tracing import bind_trace_context, rag_span, trace_query
 from app.src.rag.vector_store import TenantSqliteVecStore
 from app.src.services.llm_service import wrap_untrusted
 
 ChatRoute = Literal["refuse", "answer", "grounding_check", "quote_limits", "done"]
+GraphMode = Literal["query", "techniques"]
 
 
 class AnswerGraphState(TypedDict, total=False):
     question: str
     tenant_id: str
     top_k: int
+    max_suggestions: int
+    mode: GraphMode
     licence_class: str
     embedder_id: str
     threshold: float
@@ -60,12 +76,13 @@ class AnswerGraphState(TypedDict, total=False):
     model_raw: str
     answer: str | None
     citations: list[Citation]
+    suggestions: list[TechniqueSuggestion]
     refused: bool
     refusal_reason: RefusalReason | None
     provider_name: str | None
     provider_model: str | None
     fallback_used: bool
-    result: QueryResult
+    result: QueryResult | TechniqueResult
 
 
 @dataclass
@@ -78,6 +95,8 @@ class AnswerGraphDeps:
     embedder_id: str
     threshold: float | None = None
     top_k: int = 5
+    mode: GraphMode = "query"
+    max_suggestions: int = 3
 
 
 @dataclass
@@ -96,7 +115,9 @@ class AnswerGraph:
         *,
         tenant_id: str = "default",
         top_k: int = 5,
-    ) -> QueryResult:
+        mode: GraphMode = "query",
+        max_suggestions: int = 3,
+    ) -> QueryResult | TechniqueResult:
         started = time.monotonic()
         with trace_query(question=question, tenant_id=tenant_id, top_k=top_k) as trace:
             final = self._compiled.invoke(
@@ -104,10 +125,13 @@ class AnswerGraph:
                     "question": question,
                     "tenant_id": tenant_id,
                     "top_k": top_k,
+                    "mode": mode,
+                    "max_suggestions": max_suggestions,
                     "refused": False,
                     "refusal_reason": None,
                     "answer": None,
                     "citations": [],
+                    "suggestions": [],
                     "documents": [],
                     "fallback_used": False,
                 }
@@ -133,12 +157,15 @@ def build_answer_graph(
     threshold: float | None = None,
     provider_setting: str | None = None,
     allowed_doc_ids: set[str] | None = None,
+    mode: GraphMode = "query",
+    max_suggestions: int = 3,
 ) -> AnswerGraph:
     """Build the answer graph.
 
     ``store_factory(tenant_id)`` must return a store bound to that tenant only.
     When ``provider_setting`` is set it is validated at construction (paid or
-    unknown names fail start-up).
+    unknown names fail start-up). Pass ``mode="techniques"`` to reuse the same
+    retrieve/grade/ground path with the technique prompt and output shape.
     """
     if provider_setting is not None:
         validate_provider_setting(provider_setting)
@@ -172,6 +199,8 @@ def build_answer_graph(
             embedder_id=resolved_embedder,
             threshold=threshold,
             top_k=top_k,
+            mode=mode,
+            max_suggestions=max_suggestions,
         )
 
     return AnswerGraph(deps_factory=deps_factory)
@@ -201,8 +230,52 @@ def run_query(
         threshold=threshold,
         provider_setting=provider_setting,
         allowed_doc_ids=allowed_doc_ids,
+        mode="query",
     )
-    return graph.invoke(question, tenant_id=tenant_id, top_k=top_k)
+    result = graph.invoke(question, tenant_id=tenant_id, top_k=top_k, mode="query")
+    if not isinstance(result, QueryResult):
+        raise RuntimeError("Query graph returned a non-query result.")
+    return result
+
+
+def run_technique_suggest(
+    target_type: str,
+    *,
+    details: str | None = None,
+    tenant_id: str = "istqb-reference",
+    max_suggestions: int = 3,
+    top_k: int = 5,
+    store_factory: Callable[[str], TenantSqliteVecStore],
+    gemini_factory: ChatFactory | None = None,
+    ollama_factory: ChatFactory | None = None,
+    chat_override: FallbackChat | None = None,
+    embedder_id: str | None = None,
+    threshold: float | None = None,
+    provider_setting: str | None = None,
+) -> TechniqueResult:
+    """Run the same graph with the technique prompt over a reference tenant."""
+    question = build_technique_question(target_type, details)
+    graph = build_answer_graph(
+        store_factory=store_factory,
+        gemini_factory=gemini_factory,
+        ollama_factory=ollama_factory,
+        chat_override=chat_override,
+        embedder_id=embedder_id,
+        threshold=threshold,
+        provider_setting=provider_setting,
+        mode="techniques",
+        max_suggestions=max_suggestions,
+    )
+    result = graph.invoke(
+        question,
+        tenant_id=tenant_id,
+        top_k=top_k,
+        mode="techniques",
+        max_suggestions=max_suggestions,
+    )
+    if not isinstance(result, TechniqueResult):
+        raise RuntimeError("Technique graph returned a non-technique result.")
+    return result
 
 
 def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
@@ -224,11 +297,15 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
             tenant_id=tenant_id,
             embedder_id=deps.embedder_id,
         )
+        mode = state.get("mode") or deps.mode
+        max_suggestions = int(state.get("max_suggestions") or deps.max_suggestions or 3)
         return {
             "licence_class": deps.tenant.licence_class,
             "embedder_id": deps.embedder_id,
             "threshold": floor,
             "top_k": top_k,
+            "mode": mode,
+            "max_suggestions": max_suggestions,
         }
 
     def retrieve(state: AnswerGraphState) -> dict[str, Any]:
@@ -279,16 +356,20 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
         deps = hold["deps"]
         documents = state.get("documents") or []
         licence_class = state.get("licence_class")
+        mode = state.get("mode") or deps.mode
+        max_suggestions = int(state.get("max_suggestions") or deps.max_suggestions or 3)
         human = _build_human_prompt(state["question"], documents)
+        if mode == "techniques":
+            system = technique_prompt_instructions(max_suggestions=max_suggestions)
+        else:
+            system = grounding_prompt_instructions()
         with rag_span(
             "answer",
-            metadata={"document_count": len(documents)},
+            metadata={"document_count": len(documents), "mode": mode},
             licence_class=licence_class,
         ):
             try:
-                call = deps.chat.invoke(
-                    system_and_human(grounding_prompt_instructions(), human)
-                )
+                call = deps.chat.invoke(system_and_human(system, human))
             except (ChatProviderError, ProviderConfigError):
                 return {
                     "refused": True,
@@ -309,11 +390,51 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
             return {}
         documents = state.get("documents") or []
         licence_class = state.get("licence_class")
+        mode = state.get("mode") or hold["deps"].mode
+        max_suggestions = int(
+            state.get("max_suggestions") or hold["deps"].max_suggestions or 3
+        )
         with rag_span(
             "grounding",
-            metadata={"document_count": len(documents)},
+            metadata={"document_count": len(documents), "mode": mode},
             licence_class=licence_class,
         ):
+            if mode == "techniques":
+                try:
+                    parsed = parse_technique_model_answer(state.get("model_raw") or "")
+                    outcome, suggestions = ground_technique_answer(
+                        parsed,
+                        documents,
+                        max_suggestions=max_suggestions,
+                    )
+                except ValueError as exc:
+                    return {
+                        "refused": True,
+                        "refusal_reason": "ungrounded_answer",
+                        "answer": None,
+                        "citations": [],
+                        "suggestions": [],
+                        "detail": str(exc),
+                    }
+                if not outcome.ok:
+                    return {
+                        "refused": True,
+                        "refusal_reason": outcome.refusal_reason,
+                        "answer": None,
+                        "citations": [],
+                        "suggestions": [],
+                    }
+                citations = [
+                    citation
+                    for suggestion in suggestions
+                    for citation in suggestion.citations
+                ]
+                return {
+                    "answer": outcome.answer,
+                    "citations": citations,
+                    "suggestions": list(suggestions),
+                }
+
             try:
                 parsed = parse_model_answer(state.get("model_raw") or "")
                 outcome = check_grounding(parsed, documents)
@@ -342,6 +463,14 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
     def quote_limits_node(state: AnswerGraphState) -> dict[str, Any]:
         if state.get("refused"):
             return {}
+        mode = state.get("mode") or hold["deps"].mode
+        # Technique grounding already applied quote limits.
+        if mode == "techniques":
+            return {
+                "answer": state.get("answer"),
+                "citations": list(state.get("citations") or []),
+                "suggestions": list(state.get("suggestions") or []),
+            }
         documents = state.get("documents") or []
         answer = state.get("answer") or ""
         citations = state.get("citations") or []
@@ -372,14 +501,20 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
                 model=str(state["provider_model"]),
                 fallback_used=bool(state.get("fallback_used")),
             )
+        mode = state.get("mode") or hold["deps"].mode
         if state.get("refused"):
             reason = state.get("refusal_reason") or "ungrounded_answer"
-            # Provider info is kept on no_provider_available only when useful;
-            # design shows provider: null on retrieval refusals.
             keep_provider = reason == "no_provider_available"
-            # For grounding failures after a model call, keep provider metadata.
             if reason in {"ungrounded_answer", "model_declined"} and provider is not None:
                 keep_provider = True
+            if mode == "techniques":
+                return {
+                    "result": refused_technique_result(
+                        reason,  # type: ignore[arg-type]
+                        retrieval=retrieval,
+                        provider=provider if keep_provider else None,
+                    )
+                }
             return {
                 "result": refused_result(
                     reason,  # type: ignore[arg-type]
@@ -387,6 +522,25 @@ def _build_graph(deps_factory: Callable[[str, int], AnswerGraphDeps]):
                     provider=provider if keep_provider else None,
                 )
             }
+
+        if mode == "techniques":
+            suggestions = state.get("suggestions") or []
+            if not suggestions:
+                return {
+                    "result": refused_technique_result(
+                        "ungrounded_answer",
+                        retrieval=retrieval,
+                        provider=provider,
+                    )
+                }
+            return {
+                "result": answered_technique_result(
+                    suggestions,
+                    retrieval=retrieval,
+                    provider=provider,
+                )
+            }
+
         citations = state.get("citations") or []
         if not citations:
             return {
@@ -474,6 +628,7 @@ def _build_human_prompt(question: str, documents: Sequence[Document]) -> str:
             f"source={document.metadata.get('source_name', '')}",
             f"version={document.metadata.get('source_version', '')}",
             f"section={document.metadata.get('section_id', '')}",
+            f"section_title={document.metadata.get('section_title', '')}",
             f"record={document.metadata.get('record_id', '')}",
         ]
         header = "; ".join(meta_bits)

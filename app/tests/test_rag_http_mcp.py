@@ -233,7 +233,7 @@ def test_mcp_tool_lists_and_runs(tmp_path: Path):
         }
     )
     assert "qap_search_docs" in result["tool_names"]
-    assert "qap_suggest_test_techniques" not in result["tool_names"]
+    assert "qap_suggest_test_techniques" in result["tool_names"]
     assert result["call_is_error"] is False
     direct = result["direct"]
     assert direct["tenantId"] == "default"
@@ -262,7 +262,7 @@ def test_existing_health_and_jobs_routes_unchanged(rag_client: TestClient):
     assert "/rag/documents" in paths
     assert "/rag/search" in paths
     assert "/rag/query" in paths
-    assert "/rag/techniques" not in paths
+    assert "/rag/techniques" in paths
 
     health = rag_client.get("/health")
     assert health.status_code == 200

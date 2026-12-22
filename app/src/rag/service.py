@@ -23,17 +23,22 @@ from langchain_core.messages import AIMessage, BaseMessage
 from app.src.rag.chunker import ChunkMapError, chunk_text
 from app.src.rag.embeddings import build_embeddings
 from app.src.rag.grading import threshold_for_embedder
-from app.src.rag.graph import run_query
+from app.src.rag.graph import run_query, run_technique_suggest
+from app.src.rag.loader import (
+    REFERENCE_STANDIN_TENANT,
+    load_reference_standin_documents,
+)
 from app.src.rag.provider_policy import PRIVATE_LICENCE_CLASSES, SYNTHETIC
 from app.src.rag.providers import FallbackChat, build_chat
 from app.src.rag.retriever import TenantHybridRetriever
-from app.src.rag.result import QueryResult
+from app.src.rag.result import QueryResult, TechniqueResult
 from app.src.rag.schemas import (
     SHORT_TEXT_CHARS,
     DocumentIngestRequest,
     SearchHit,
 )
 from app.src.rag.tenants import TenantError, TenantSpec, get_tenant, validate_tenant_id
+from app.src.rag.techniques import offline_technique_payload
 from app.src.rag.vector_store import TenantSqliteVecStore
 from app.src.services.redaction_service import redact_sensitive_text
 
@@ -54,13 +59,16 @@ class RagServiceError(Exception):
 class OfflineGroundedChat:
     """Deterministic chat used only when ``QAP_RAG_OFFLINE`` is set."""
 
-    def __init__(self, *, name: str = "offline"):
+    def __init__(self, *, name: str = "offline", mode: str = "query"):
         self.name = name
+        self.mode = mode
         self.calls = 0
 
     def invoke(self, messages: Sequence[BaseMessage] | str, **kwargs: Any) -> AIMessage:
         self.calls += 1
         text = messages if isinstance(messages, str) else _messages_to_text(messages)
+        if self.mode == "techniques" or "suggestions" in text.lower()[:500]:
+            return AIMessage(content=self._technique_reply(text))
         chunk_id, quote = _first_chunk_from_prompt(text)
         if not chunk_id or not quote:
             return AIMessage(
@@ -76,6 +84,75 @@ class OfflineGroundedChat:
                 }
             )
         )
+
+    def _technique_reply(self, text: str) -> str:
+        documents = _documents_from_prompt(text)
+        if not documents:
+            return json.dumps({"answerable": False, "suggestions": []})
+        # Out-of-scope targets in the stand-in guide should refuse.
+        lowered = text.lower()
+        if any(
+            token in lowered
+            for token in (
+                "hardware burn-in",
+                "radio protocol",
+                "marketing copy",
+                "world cup",
+                "penetration",
+            )
+        ):
+            return json.dumps({"answerable": False, "suggestions": []})
+        max_suggestions = 3
+        match = re.search(r"at most (\d+) suggestions", lowered)
+        if match:
+            max_suggestions = max(1, min(5, int(match.group(1))))
+        return offline_technique_payload(
+            documents, max_suggestions=max_suggestions, answerable=True
+        )
+
+
+def _documents_from_prompt(text: str) -> list[Any]:
+    """Rebuild minimal Document objects from the human prompt chunk headers."""
+    from langchain_core.documents import Document
+
+    documents: list[Document] = []
+    for match in re.finditer(
+        r"(chunk_id=([A-Za-z0-9_-]{8,});[^\n]*)\n<source>\n(.*?)\n</source>",
+        text,
+        re.DOTALL,
+    ):
+        header = match.group(1)
+        chunk_id = match.group(2)
+        body = match.group(3).strip()
+        meta = {
+            "id": chunk_id,
+            "doc_id": _meta_field(header, "doc_id"),
+            "source_name": _meta_field(header, "source"),
+            "source_version": _meta_field(header, "version"),
+            "section_id": _meta_field(header, "section"),
+            "section_title": _meta_field(header, "section_title"),
+            "record_id": _meta_field(header, "record"),
+            "licence_class": "licensed_reference",
+            "page": None,
+        }
+        # Infer a record id from the chunk body when the header left it blank.
+        if not meta["record_id"]:
+            record_match = re.search(
+                r"\b((?:FL|REQ|TC|BUG)-[A-Z0-9]+(?:[.-][A-Z0-9]+)*)\b",
+                body,
+            )
+            if record_match:
+                meta["record_id"] = record_match.group(1)
+        documents.append(Document(page_content=body, metadata=meta, id=chunk_id))
+    return documents
+
+
+def _meta_field(header: str, key: str) -> str:
+    # Use a trailing boundary so ``section`` does not steal ``section_title``.
+    match = re.search(rf"(?:^|;\s*){re.escape(key)}=([^;]*)", header)
+    if match is None:
+        return ""
+    return match.group(1).strip()
 
 
 def _messages_to_text(messages: Sequence[BaseMessage]) -> str:
@@ -195,15 +272,79 @@ def _embeddings_for(licence_class: str) -> Embeddings:
     return build_embeddings(licence_class)
 
 
-def _chat_for(licence_class: str) -> FallbackChat:
+def _chat_for(licence_class: str, *, mode: str = "query") -> FallbackChat:
     if offline_mode_enabled():
-        stub = OfflineGroundedChat()
+        stub = OfflineGroundedChat(mode=mode)
         return build_chat(
             licence_class,
             gemini_factory=lambda _model: stub,
             ollama_factory=lambda _model: stub,
         )
     return build_chat(licence_class)
+
+
+def seed_reference_standin(
+    *,
+    tenant_id: str = REFERENCE_STANDIN_TENANT,
+    store: TenantSqliteVecStore | None = None,
+) -> dict[str, Any]:
+    """Chunk and index the synthetic stand-in reference corpus into a private tenant.
+
+    Used by offline tests and local demos. Never writes ISTQB content; the
+    stand-in files under ``app/rag_samples/reference-standin/`` are original.
+    """
+    spec = resolve_tenant(tenant_id)
+    if spec.licence_class not in PRIVATE_LICENCE_CLASSES:
+        raise RagServiceError(
+            "Reference stand-in seeding requires a reference tenant.",
+            status_code=422,
+        )
+    owned = store is None
+    store = store or build_store(spec.tenant_id)
+    try:
+        documents = load_reference_standin_documents()
+        total_chunks = 0
+        for document in documents:
+            doc_id = str(document.metadata.get("doc_id") or "")
+            if not doc_id:
+                continue
+            if store.get_document(doc_id) is not None:
+                store.delete_document(doc_id)
+            try:
+                chunks = chunk_text(document.page_content, dict(document.metadata))
+            except (ChunkMapError, ValueError) as exc:
+                raise RagServiceError(
+                    "Reference stand-in document could not be chunked.",
+                    status_code=422,
+                ) from exc
+            store.add_documents(chunks)
+            updated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+            store.upsert_document_registry(
+                doc_id=doc_id,
+                source_name=str(document.metadata.get("source_name") or ""),
+                source_version=str(document.metadata.get("source_version") or ""),
+                source_date=str(document.metadata.get("source_date") or ""),
+                licence_class=str(document.metadata.get("licence_class") or ""),
+                doc_type="reference",
+                source_file_hash=str(document.metadata.get("source_file_hash") or ""),
+                chunk_count=len(chunks),
+                updated_at=updated_at,
+            )
+            total_chunks += len(chunks)
+        logger.info(
+            "RAG stand-in seed tenant=%s docs=%s chunks=%s",
+            spec.tenant_id,
+            len(documents),
+            total_chunks,
+        )
+        return {
+            "tenantId": spec.tenant_id,
+            "documentCount": len(documents),
+            "chunkCount": total_chunks,
+        }
+    finally:
+        if owned:
+            store.close()
 
 
 def ingest_document(
@@ -432,6 +573,48 @@ def _hit_from_document(document: Document) -> SearchHit:
         chunkId=str(meta.get("id") or document.id or ""),
         licenceClass=str(meta.get("licence_class") or ""),
     )
+
+
+def suggest_techniques(
+    target_type: str,
+    *,
+    details: str | None = None,
+    max_suggestions: int = 3,
+    tenant_id: str | None = None,
+) -> dict[str, Any]:
+    """Suggest cited test techniques over a reference tenant only.
+
+    Synthetic demo tenants are refused. Never writes, decides, or changes a
+    governance gate. Operates only over reference libraries.
+    """
+    spec = resolve_tenant(tenant_id)
+    if spec.licence_class not in PRIVATE_LICENCE_CLASSES:
+        raise RagServiceError(
+            "Technique suggestions are limited to reference tenants.",
+            status_code=422,
+        )
+    store = build_store(spec.tenant_id)
+    try:
+        chat = _chat_for(spec.licence_class, mode="techniques")
+        result: TechniqueResult = run_technique_suggest(
+            target_type,
+            details=details,
+            tenant_id=spec.tenant_id,
+            max_suggestions=max_suggestions,
+            store_factory=lambda _tid, _store=store: _store,
+            chat_override=chat,
+            embedder_id=store.embedder_id,
+        )
+        logger.info(
+            "RAG techniques tenant=%s refused=%s reason=%s suggestions=%s",
+            spec.tenant_id,
+            result.refused,
+            result.refusal_reason,
+            len(result.suggestions),
+        )
+        return result.to_dict()
+    finally:
+        store.close()
 
 
 def mcp_tenant_from_env() -> str:
