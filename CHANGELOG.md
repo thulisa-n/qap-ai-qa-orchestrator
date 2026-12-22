@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-03 - ISTQB CTFL version watcher and RAG docs
+
+- Added a page/version-only ISTQB CTFL watcher (`app/src/rag/istqb_watcher.py`) and weekly GitHub Actions workflow (no PDF download).
+- Added offline synthetic HTML fixture tests for the watcher and a `manifest_hash` CLI reminder path.
+- Added `docs/rag.md`, a PetPal demo script (`scripts/rag_petpal_demo.py`), and a concise README RAG section.
+
 ## 2026-03 - Agentic Compliance Platform Milestone
 
 - Added governance source-of-truth policy layer (`istqb` + org policy) with automation gating.

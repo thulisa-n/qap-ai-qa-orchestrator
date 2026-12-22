@@ -10,8 +10,10 @@ AI QA orchestration platform that converts Jira Acceptance Criteria into governe
 ## Quick Links
 - [Quickstart](#quickstart)
 - [Docker Quickstart](#docker-quickstart)
+- [RAG (PetPal demo)](#rag-petpal-demo)
 - [Core Endpoints](#core-endpoints)
 - [Documentation Index](docs/index.md)
+- [RAG runbook](docs/rag.md)
 - [Go-live Checklist](docs/go-live-checklist.md)
 - [Implementation Checklist](docs/implementation-checklist.md)
 - [Demo Video](docs/ai-qa-demo.mov)
@@ -243,6 +245,43 @@ Open:
 Use Python 3.13. CI, Bitbucket, and the Docker image pin that version. `app/requirements.txt` does not declare it.
 
 Set `API_AUTH_TOKEN` and send it as `X-API-Key` on every route except `GET /health`. The API refuses to start without a token unless `ALLOW_INSECURE_NO_AUTH=true` (local-dev only). `/docs`, `/redoc`, and `/openapi.json` stay disabled unless `QAP_ENABLE_API_DOCS=true`.
+
+## RAG (PetPal demo)
+
+Retrieval-augmented answers over the committed synthetic **PetPal Appointments** docs. Answers cite short quotes; uncovered questions are refused. Full walkthrough (HTTP `/rag`, MCP `qap_search_docs`, local ISTQB setup, optional Langfuse): [docs/rag.md](docs/rag.md).
+
+```bash
+pip install -r app/requirements.txt -r app/requirements-rag.txt
+PYTHONPATH=. QAP_RAG_OFFLINE=1 python scripts/rag_petpal_demo.py
+```
+
+Sample cited answer (offline stub shape):
+
+```json
+{
+  "refused": false,
+  "answer": "According to the sources, The grooming cancellation window is 24 hours before the appointment start. [C1].",
+  "citations": [
+    {
+      "sourceName": "PetPal Appointments: Requirements v2",
+      "sectionTitle": "REQ-BOOK-03 Cancellation window",
+      "quote": "The grooming cancellation window is 24 hours before the appointment start."
+    }
+  ],
+  "refusalReason": null
+}
+```
+
+Sample refusal:
+
+```json
+{
+  "refused": true,
+  "answer": null,
+  "citations": [],
+  "refusalReason": "no_relevant_sources"
+}
+```
 
 ## Docker Quickstart
 ```bash
