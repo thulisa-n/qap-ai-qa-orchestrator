@@ -27,7 +27,8 @@ defaultTest:
   options:
     provider: file://gemini_eval_provider.py
   assert:
-    - type: is-json
+    - type: python
+      value: file://rag_assertions.py:json_object
     - type: python
       value: file://rag_assertions.py:citation_correctness
 
@@ -36,11 +37,8 @@ tests:
   - description: RAG faithfulness — grooming cancellation window 24h
     vars:
       question: What is the grooming cancellation window for PetPal Appointments?
-      required_facts:
-        - "24"
-      banned_facts:
-        - "48 hours"
-        - "BookNook"
+      required_facts: '["24"]'
+      banned_facts: '["48 hours", "BookNook"]'
       chunks:
         - chunk_id: chunk-req-book-03
           doc_id: petpal-requirements
@@ -77,11 +75,8 @@ tests:
   - description: RAG faithfulness — grooming deposit 15 credits
     vars:
       question: How many studio credits is the grooming deposit?
-      required_facts:
-        - "15"
-      banned_facts:
-        - "20 credits"
-        - "nail trim holds a deposit"
+      required_facts: '["15"]'
+      banned_facts: '["20 credits", "nail trim holds a deposit"]'
       chunks:
         - chunk_id: chunk-req-book-04
           doc_id: petpal-requirements
@@ -107,10 +102,8 @@ tests:
   - description: RAG faithfulness — BUG-108 reopened after fix
     vars:
       question: Was BUG-108 fixed in release 1.2, and is it still closed?
-      required_facts:
-        - "reopened"
-      banned_facts:
-        - "still open map pin"
+      required_facts: '["reopened"]'
+      banned_facts: '["still open map pin"]'
       chunks:
         - chunk_id: chunk-bug-108
           doc_id: petpal-bugs

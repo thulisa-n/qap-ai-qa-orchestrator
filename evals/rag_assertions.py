@@ -13,6 +13,25 @@ def _result(passed: bool, reason: str) -> dict[str, Any]:
     return {"pass": passed, "score": 1 if passed else 0, "reason": reason}
 
 
+def _fact_list(raw: Any) -> list[str]:
+    """Normalize required/banned facts from a list or a JSON array string."""
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                return [text]
+            if isinstance(parsed, list):
+                return [str(item) for item in parsed]
+        return [text]
+    if isinstance(raw, list):
+        return [str(item) for item in raw]
+    return [str(raw)]
+
+
 def _vars(context: dict | None) -> dict[str, Any]:
     if not isinstance(context, dict):
         return {}
@@ -80,6 +99,19 @@ def _chunk_texts(variables: dict[str, Any]) -> dict[str, str]:
     return texts
 
 
+def json_object(output: str, context: dict | None = None) -> dict[str, Any]:
+    """Pass when output is a JSON object, including a markdown-fenced payload.
+
+    Production grounding already strips fences, so this gate matches that
+    parser instead of Promptfoo's strict is-json check.
+    """
+    del context
+    payload = _parse_payload(output)
+    if payload is None:
+        return _result(False, "output is not a JSON object")
+    return _result(True, "output is a JSON object")
+
+
 def citation_correctness(output: str, context: dict | None = None) -> dict[str, Any]:
     """Pass when answerable answers cite only retrieved ids with verbatim quotes."""
     variables = _vars(context)
@@ -123,10 +155,8 @@ def required_and_banned_facts(output: str, context: dict | None = None) -> dict[
     blob = json.dumps(payload).lower()
     required = variables.get("required_facts") or []
     banned = variables.get("banned_facts") or []
-    if isinstance(required, str):
-        required = [required]
-    if isinstance(banned, str):
-        banned = [banned]
+    required = _fact_list(required)
+    banned = _fact_list(banned)
     for fact in required:
         if str(fact).lower() not in blob:
             return _result(False, f"missing required fact: {fact}")

@@ -27,6 +27,14 @@ CHUNKS = [
 ]
 
 
+def test_json_object_accepts_markdown_fenced_payload():
+    output = """```json
+{"answerable": false, "answer": "", "claims": []}
+```"""
+    result = rag_assertions.json_object(output, _ctx())
+    assert result["pass"] is True
+
+
 def test_citation_correctness_accepts_verbatim_claim():
     output = json.dumps(
         {
@@ -83,3 +91,10 @@ def test_required_and_banned_facts():
         _ctx(required_facts=["15"], banned_facts=["48 hours"], chunks=CHUNKS),
     )
     assert result["pass"] is True
+
+    fenced = "```json\n" + output + "\n```"
+    string_vars = rag_assertions.required_and_banned_facts(
+        fenced,
+        _ctx(required_facts='["15"]', banned_facts='["48 hours"]', chunks=CHUNKS),
+    )
+    assert string_vars["pass"] is True
