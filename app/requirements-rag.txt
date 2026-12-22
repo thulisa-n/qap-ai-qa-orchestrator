@@ -10,3 +10,5 @@ langchain-ollama==1.2.0
 langgraph==1.3.4
 sqlite-vec==0.1.9
 pypdf==7.4.1
+# Official MCP Python SDK (v2 API: MCPServer from mcp.server). Exact pin.
+mcp==2.3.0

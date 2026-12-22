@@ -123,6 +123,7 @@ def build_answer_graph(
     chat_override: FallbackChat | None = None,
     threshold: float | None = None,
     provider_setting: str | None = None,
+    allowed_doc_ids: set[str] | None = None,
 ) -> AnswerGraph:
     """Build the answer graph.
 
@@ -142,7 +143,11 @@ def build_answer_graph(
                 f"requested tenant {tenant.tenant_id!r}."
             )
         resolved_embedder = embedder_id or store.embedder_id
-        retriever = TenantHybridRetriever(vector_store=store, k=top_k)
+        retriever = TenantHybridRetriever(
+            vector_store=store,
+            k=top_k,
+            allowed_doc_ids=allowed_doc_ids,
+        )
         if chat_override is not None:
             chat = chat_override
         else:
@@ -175,6 +180,7 @@ def run_query(
     embedder_id: str | None = None,
     threshold: float | None = None,
     provider_setting: str | None = None,
+    allowed_doc_ids: set[str] | None = None,
 ) -> QueryResult:
     """Convenience one-shot entry point used by the offline harness."""
     graph = build_answer_graph(
@@ -185,6 +191,7 @@ def run_query(
         embedder_id=embedder_id,
         threshold=threshold,
         provider_setting=provider_setting,
+        allowed_doc_ids=allowed_doc_ids,
     )
     return graph.invoke(question, tenant_id=tenant_id, top_k=top_k)
 
