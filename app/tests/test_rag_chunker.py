@@ -232,6 +232,7 @@ def test_rag_requirements_use_exact_pins():
         ("langgraph", "1.3.4"),
         ("sqlite-vec", "0.1.9"),
         ("pypdf", "7.4.1"),
+        ("mcp", "2.3.0"),
     ]
     names = {name for name, _version in pins}
     assert "langchain" not in names

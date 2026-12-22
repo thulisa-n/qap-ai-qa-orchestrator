@@ -103,6 +103,20 @@ CREATE TABLE IF NOT EXISTS store_meta (
 )
 """
 
+_CREATE_DOCUMENTS = """
+CREATE TABLE IF NOT EXISTS documents (
+    doc_id TEXT PRIMARY KEY,
+    source_name TEXT NOT NULL,
+    source_version TEXT NOT NULL,
+    source_date TEXT NOT NULL,
+    licence_class TEXT NOT NULL,
+    doc_type TEXT NOT NULL DEFAULT '',
+    source_file_hash TEXT NOT NULL DEFAULT '',
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+)
+"""
+
 
 def _pack_embedding(values: Sequence[float]) -> bytes:
     return struct.pack(f"<{len(values)}f", *[float(item) for item in values])
@@ -219,6 +233,7 @@ class TenantSqliteVecStore(VectorStore):
     def _init_schema(self) -> None:
         self._conn.execute(_CREATE_META)
         self._conn.execute(_CREATE_CHUNKS)
+        self._conn.execute(_CREATE_DOCUMENTS)
         self._conn.execute(_CREATE_FTS)
         for statement in _FTS_TRIGGERS:
             self._conn.execute(statement)
@@ -579,6 +594,142 @@ class TenantSqliteVecStore(VectorStore):
     def count(self) -> int:
         row = self._conn.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()
         return int(row["n"])
+
+    def list_documents(self) -> list[dict[str, Any]]:
+        """Return document metadata only (no chunk text)."""
+        rows = self._conn.execute(
+            """
+            SELECT doc_id, source_name, source_version, source_date,
+                   licence_class, doc_type, source_file_hash, chunk_count, updated_at
+            FROM documents
+            ORDER BY doc_id
+            """
+        ).fetchall()
+        return [
+            {
+                "docId": row["doc_id"],
+                "sourceName": row["source_name"],
+                "sourceVersion": row["source_version"],
+                "sourceDate": row["source_date"],
+                "licenceClass": row["licence_class"],
+                "docType": row["doc_type"] or None,
+                "sourceFileHash": row["source_file_hash"] or None,
+                "chunkCount": int(row["chunk_count"]),
+                "updatedAt": row["updated_at"],
+            }
+            for row in rows
+        ]
+
+    def get_document(self, doc_id: str) -> dict[str, Any] | None:
+        """Return one document metadata row, or ``None`` when missing."""
+        row = self._conn.execute(
+            """
+            SELECT doc_id, source_name, source_version, source_date,
+                   licence_class, doc_type, source_file_hash, chunk_count, updated_at
+            FROM documents
+            WHERE doc_id = ?
+            """,
+            (doc_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "docId": row["doc_id"],
+            "sourceName": row["source_name"],
+            "sourceVersion": row["source_version"],
+            "sourceDate": row["source_date"],
+            "licenceClass": row["licence_class"],
+            "docType": row["doc_type"] or None,
+            "sourceFileHash": row["source_file_hash"] or None,
+            "chunkCount": int(row["chunk_count"]),
+            "updatedAt": row["updated_at"],
+        }
+
+    def document_ids_for_types(self, doc_types: Sequence[str]) -> set[str]:
+        """Return doc ids whose ``doc_type`` is in ``doc_types`` (case-sensitive)."""
+        wanted = {item for item in doc_types if item}
+        if not wanted:
+            return set()
+        rows = self._conn.execute("SELECT doc_id, doc_type FROM documents").fetchall()
+        return {
+            str(row["doc_id"])
+            for row in rows
+            if str(row["doc_type"] or "") in wanted
+        }
+
+    def upsert_document_registry(
+        self,
+        *,
+        doc_id: str,
+        source_name: str,
+        source_version: str,
+        source_date: str,
+        licence_class: str,
+        doc_type: str = "",
+        source_file_hash: str = "",
+        chunk_count: int = 0,
+        updated_at: str,
+    ) -> None:
+        """Insert or replace the documents-registry row for ``doc_id``."""
+        self._conn.execute(
+            """
+            INSERT INTO documents (
+                doc_id, source_name, source_version, source_date,
+                licence_class, doc_type, source_file_hash, chunk_count, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(doc_id) DO UPDATE SET
+                source_name = excluded.source_name,
+                source_version = excluded.source_version,
+                source_date = excluded.source_date,
+                licence_class = excluded.licence_class,
+                doc_type = excluded.doc_type,
+                source_file_hash = excluded.source_file_hash,
+                chunk_count = excluded.chunk_count,
+                updated_at = excluded.updated_at
+            """,
+            (
+                doc_id,
+                source_name,
+                source_version,
+                source_date,
+                licence_class,
+                doc_type or "",
+                source_file_hash or "",
+                int(chunk_count),
+                updated_at,
+            ),
+        )
+        self._conn.commit()
+
+    def delete_document(self, doc_id: str) -> bool:
+        """Delete a document registry row and every chunk derived from it.
+
+        Returns ``True`` when something was removed, ``False`` when the doc
+        id was unknown in this tenant store.
+        """
+        chunk_rows = self._conn.execute(
+            "SELECT id, rowid FROM chunks WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchall()
+        registry = self._conn.execute(
+            "SELECT doc_id FROM documents WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+        if not chunk_rows and registry is None:
+            return False
+        for row in chunk_rows:
+            if self.vector_backend == "sqlite-vec":
+                try:
+                    self._conn.execute(
+                        "DELETE FROM chunk_vec WHERE rowid = ?",
+                        (row["rowid"],),
+                    )
+                except sqlite3.Error:
+                    pass
+            self._conn.execute("DELETE FROM chunks WHERE id = ?", (row["id"],))
+        self._conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
+        self._conn.commit()
+        return True
 
     def delete(self, ids: list[str] | None = None, **kwargs: Any) -> bool | None:
         if ids is None:

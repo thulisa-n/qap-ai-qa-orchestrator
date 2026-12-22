@@ -38,6 +38,7 @@ class TenantHybridRetriever(BaseRetriever):
     k: int = 5
     rrf_k: int = DEFAULT_RRF_K
     fetch_k: int | None = None
+    allowed_doc_ids: set[str] | None = None
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -55,6 +56,8 @@ class TenantHybridRetriever(BaseRetriever):
         if top_k <= 0:
             return []
         fetch = self.fetch_k or max(top_k * 4, top_k)
+        if self.allowed_doc_ids is not None:
+            fetch = max(fetch, top_k * 4)
 
         vector_hits = self.vector_store.similarity_search_with_score(query, k=fetch)
         keyword_hits = self.vector_store.keyword_search_with_score(query, k=fetch)
@@ -101,15 +104,21 @@ class TenantHybridRetriever(BaseRetriever):
                 by_id[doc_id].metadata["channel_score"] = score
 
         results: list[Document] = []
-        for doc_id, rrf_score in fused[:top_k]:
+        for doc_id, rrf_score in fused:
             document = by_id.get(doc_id)
             if document is None:
                 continue
+            if self.allowed_doc_ids is not None:
+                source_doc = str(document.metadata.get("doc_id") or "")
+                if source_doc not in self.allowed_doc_ids:
+                    continue
             document.metadata["score"] = rrf_score
             document.metadata["rrf_score"] = rrf_score
             if doc_id in vector_scores and "vector_score" not in document.metadata:
                 document.metadata["vector_score"] = vector_scores[doc_id]
             results.append(document)
+            if len(results) >= top_k:
+                break
         return results
 
     def invoke_search(self, query: str, **kwargs: Any) -> list[Document]:
