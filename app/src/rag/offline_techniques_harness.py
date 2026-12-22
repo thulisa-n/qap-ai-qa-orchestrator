@@ -351,7 +351,7 @@ def mode_quote_limits(payload: dict[str, Any]) -> dict[str, Any]:
                                 "answerable": True,
                                 "suggestions": [
                                     {
-                                        "technique": "Boundary value analysis",
+                                        "technique": "Boundary probes",
                                         "whyRelevant": "Forced over-limit quote for eval.",
                                         "claims": [
                                             {

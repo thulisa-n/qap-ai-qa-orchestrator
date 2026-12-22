@@ -110,7 +110,7 @@ Sample covered response:
   "refusalReason": null,
   "suggestions": [
     {
-      "technique": "Boundary value analysis",
+      "technique": "Boundary probes",
       "whyRelevant": "The reference notes on Edges of a range support this approach for the target.",
       "citations": [
         {

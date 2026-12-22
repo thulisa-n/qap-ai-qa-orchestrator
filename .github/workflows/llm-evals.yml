@@ -390,6 +390,7 @@ jobs:
         with:
           name: rag-techniques-eval-results
           path: evals/.rag-techniques-eval-results.json
+          include-hidden-files: true
           if-no-files-found: ignore
 
       - name: RAG technique-suggestion eval summary
