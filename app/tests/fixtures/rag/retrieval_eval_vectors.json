@@ -1,0 +1,391 @@
+{
+  "tenant_id": "default",
+  "licence_class": "synthetic",
+  "embedder_id": "fixture:synthetic",
+  "chunks": [
+    {
+      "id": "0f03178323afa9367948798e1fa9f5ea747ea1c0b7e654066c08774f22422a13",
+      "page_content": "Fictional requirements for the PetPal Appointments demo. Maple Whisker Studio books grooming, nail trims, and wellness visits. The studio, the pets, and the owners in this file are invented.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-requirements-v2",
+        "source_name": "PetPal Appointments: Requirements v2",
+        "source_version": "v2",
+        "source_date": "2026-11-02",
+        "section_id": "PETPAL-INTRO",
+        "section_title": "PetPal Appointments",
+        "heading_path": "PetPal Appointments",
+        "page": "",
+        "record_id": "PETPAL-INTRO",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "21480e2fdb6e81d4e8780ef676bdd6d4e41f261d0712b380eba68a33acd9de05",
+        "char_start": 0,
+        "char_end": 190,
+        "content_hash": "0f03178323afa9367948798e1fa9f5ea747ea1c0b7e654066c08774f22422a13"
+      },
+      "embedding": [
+        0.5802072754029451,
+        0.03053722502120764,
+        -0.5005709827005801,
+        0.016765535305760998,
+        -0.4430891473665422,
+        0.22753226486390007,
+        0.19879134719688107,
+        -0.35207624142098215
+      ]
+    },
+    {
+      "id": "3370cd1e7247559e7ee44434326588326e590b9d2f1d0f82cbb386aa9fb9d211",
+      "page_content": "The grooming cancellation window is 24 hours before the appointment start. Nail trims and wellness visits use the shorter notice in the table. Studio staff may waive the grooming window when the pet is booked for a medical visit. Grooming 24 hours. Nail trim 4 hours. Wellness visit 12 hours. Cancelling inside the window leaves the deposit with the studio. Cancelling outside the window returns the deposit as studio credits.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-requirements-v2",
+        "source_name": "PetPal Appointments: Requirements v2",
+        "source_version": "v2",
+        "source_date": "2026-11-02",
+        "section_id": "REQ-BOOK-03",
+        "section_title": "Cancellation window",
+        "heading_path": "Booking > REQ-BOOK-03 Cancellation window",
+        "page": "",
+        "record_id": "REQ-BOOK-03",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "21480e2fdb6e81d4e8780ef676bdd6d4e41f261d0712b380eba68a33acd9de05",
+        "char_start": 191,
+        "char_end": 617,
+        "content_hash": "3370cd1e7247559e7ee44434326588326e590b9d2f1d0f82cbb386aa9fb9d211"
+      },
+      "embedding": [
+        0.5807718284471587,
+        0.030566938339324144,
+        0.5502048901078346,
+        -0.46749435107201626,
+        -0.06472998707150991,
+        -0.27090698292891197,
+        -0.20377958892882764,
+        0.146241822643041
+      ]
+    },
+    {
+      "id": "ba1eb730fb3cbc95ee84dea452c0d6d44097a63f05f08b32041bf01ba64b19ea",
+      "page_content": "A grooming booking holds a deposit of 15 studio credits. The deposit is returned when the owner cancels outside the window in REQ-BOOK-03. A nail trim holds no deposit.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-requirements-v2",
+        "source_name": "PetPal Appointments: Requirements v2",
+        "source_version": "v2",
+        "source_date": "2026-11-02",
+        "section_id": "REQ-BOOK-04",
+        "section_title": "Deposit",
+        "heading_path": "Booking > REQ-BOOK-04 Deposit",
+        "page": "",
+        "record_id": "REQ-BOOK-04",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "21480e2fdb6e81d4e8780ef676bdd6d4e41f261d0712b380eba68a33acd9de05",
+        "char_start": 618,
+        "char_end": 786,
+        "content_hash": "ba1eb730fb3cbc95ee84dea452c0d6d44097a63f05f08b32041bf01ba64b19ea"
+      },
+      "embedding": [
+        0.502378382929451,
+        0.02644096752260269,
+        0.47593741540684836,
+        -0.3297344185171629,
+        0.5122289394574794,
+        -0.27996318553344024,
+        0.25092996629293535,
+        0.08917345909583654
+      ]
+    },
+    {
+      "id": "394a90ffc984b712caf10696b9e45ea0f22968e785ef138ca2e157f6f5707d09",
+      "page_content": "The studio sends a reminder on the day before a wellness visit. The reminder names the pet, the studio, and the start time. It does not include a payment link.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-requirements-v2",
+        "source_name": "PetPal Appointments: Requirements v2",
+        "source_version": "v2",
+        "source_date": "2026-11-02",
+        "section_id": "REQ-BOOK-11",
+        "section_title": "Day-before reminder",
+        "heading_path": "Reminders > REQ-BOOK-11 Day-before reminder",
+        "page": "",
+        "record_id": "REQ-BOOK-11",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "21480e2fdb6e81d4e8780ef676bdd6d4e41f261d0712b380eba68a33acd9de05",
+        "char_start": 787,
+        "char_end": 946,
+        "content_hash": "394a90ffc984b712caf10696b9e45ea0f22968e785ef138ca2e157f6f5707d09"
+      },
+      "embedding": [
+        -0.33288063223377795,
+        -0.25261154361003,
+        0.07790823307599057,
+        0.6020181646781091,
+        0.3470457655203217,
+        0.02124769992981567,
+        0.26205496580105925,
+        -0.5170273649588466
+      ]
+    },
+    {
+      "id": "e34c7facdd4ad342c0ee15e8dfada0c9adfa3f81df72eef26ede8497bc3d7478",
+      "page_content": "Walk-in nail trims are listed below. Booked visits use the deposit rules instead of this table. Nail trim, small pet 8 credits. Nail trim, large pet 12 credits. Late arrival, any service 3 credits.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-requirements-v2",
+        "source_name": "PetPal Appointments: Requirements v2",
+        "source_version": "v2",
+        "source_date": "2026-11-02",
+        "section_id": "PETPAL-FEES",
+        "section_title": "Fees",
+        "heading_path": "Fees",
+        "page": "",
+        "record_id": "PETPAL-FEES",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "21480e2fdb6e81d4e8780ef676bdd6d4e41f261d0712b380eba68a33acd9de05",
+        "char_start": 947,
+        "char_end": 1144,
+        "content_hash": "e34c7facdd4ad342c0ee15e8dfada0c9adfa3f81df72eef26ede8497bc3d7478"
+      },
+      "embedding": [
+        0.44471383480738097,
+        -0.23017851751336807,
+        0.5128734929059997,
+        0.1988921170746579,
+        0.4178969201456294,
+        -0.23911748906728525,
+        0.3732020623760433,
+        -0.2748733752829541
+      ]
+    },
+    {
+      "id": "68fbbe087903499c2ca091ac0ed521f7ff34837a2af592930bcfcb51df68cdcc",
+      "page_content": "A grooming booking request uses this shape with service grooming, pet_name Clover, studio Maple Whisker Studio, and notice_hours 24.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-requirements-v2",
+        "source_name": "PetPal Appointments: Requirements v2",
+        "source_version": "v2",
+        "source_date": "2026-11-02",
+        "section_id": "PETPAL-EXAMPLE",
+        "section_title": "Examples",
+        "heading_path": "Examples",
+        "page": "",
+        "record_id": "PETPAL-EXAMPLE",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "21480e2fdb6e81d4e8780ef676bdd6d4e41f261d0712b380eba68a33acd9de05",
+        "char_start": 1145,
+        "char_end": 1277,
+        "content_hash": "68fbbe087903499c2ca091ac0ed521f7ff34837a2af592930bcfcb51df68cdcc"
+      },
+      "embedding": [
+        0.5300309042280184,
+        0.027896363380422017,
+        0.2734937586315884,
+        -0.522920066503597,
+        -0.028443350897685217,
+        -0.544799567194124,
+        -0.2384865575267451,
+        0.12471315393600436
+      ]
+    },
+    {
+      "id": "9b74df1bb881c768b7e3917df9f57128f5926eb9d5a2e68d7a1b6f2053203439",
+      "page_content": "Covers REQ-BOOK-03. The owner has a grooming booking for Clover at Maple Whisker Studio. Create the grooming booking for 10:00 tomorrow: the booking is stored and the 15 credit deposit is held. Cancel 23 hours before the start: the cancellation is refused and the deposit stays with the studio. Cancel 25 hours before the start: the cancellation is accepted and the deposit returns as studio credits.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-test-plan-v2",
+        "source_name": "PetPal Appointments: Test Plan v2",
+        "source_version": "v2",
+        "source_date": "2026-11-04",
+        "section_id": "TC-014",
+        "section_title": "Grooming cancellation window",
+        "heading_path": "Cancellation > TC-014 Grooming cancellation window",
+        "page": "",
+        "record_id": "TC-014",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "5a1cd69385cd7009c6c727190c36c912a9199c4845c3b67bd052b8b9189bc07d",
+        "char_start": 1278,
+        "char_end": 1678,
+        "content_hash": "9b74df1bb881c768b7e3917df9f57128f5926eb9d5a2e68d7a1b6f2053203439"
+      },
+      "embedding": [
+        0.5596690446918069,
+        0.0294562655100951,
+        0.5302127791817118,
+        -0.46436936215914626,
+        0.26106337275613695,
+        0.006930886002375293,
+        0.33037223277989014,
+        -0.10858388070387999
+      ]
+    },
+    {
+      "id": "2035e60b4c814d42b48035e2a3c824900a535c4f6076aa21b3fa476334103aca",
+      "page_content": "Covers REQ-BOOK-11. Book a wellness visit for the pet Miso. On the day before the visit, the reminder names Miso, the studio, and the start time.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-test-plan-v2",
+        "source_name": "PetPal Appointments: Test Plan v2",
+        "source_version": "v2",
+        "source_date": "2026-11-04",
+        "section_id": "TC-015",
+        "section_title": "Wellness reminder",
+        "heading_path": "Cancellation > TC-015 Wellness reminder",
+        "page": "",
+        "record_id": "TC-015",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "5a1cd69385cd7009c6c727190c36c912a9199c4845c3b67bd052b8b9189bc07d",
+        "char_start": 1679,
+        "char_end": 1824,
+        "content_hash": "2035e60b4c814d42b48035e2a3c824900a535c4f6076aa21b3fa476334103aca"
+      },
+      "embedding": [
+        -0.43709954978661725,
+        -0.3409834184199265,
+        0.4691382602421808,
+        -0.533215681153308,
+        -0.23571336978021767,
+        0.0068654379547635975,
+        -0.23113641114370861,
+        -0.28148295614530844
+      ]
+    },
+    {
+      "id": "58dc26dc017a0ff41d88f5ec4104b15a2e8e3e4741bb082833dc388b648d3eed",
+      "page_content": "Covers REQ-BOOK-04. Book a nail trim for Bramble. The booking is stored with no deposit, and cancelling it does not move studio credits.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-test-plan-v2",
+        "source_name": "PetPal Appointments: Test Plan v2",
+        "source_version": "v2",
+        "source_date": "2026-11-04",
+        "section_id": "TC-018",
+        "section_title": "Nail trim without a deposit",
+        "heading_path": "Deposits > TC-018 Nail trim without a deposit",
+        "page": "",
+        "record_id": "TC-018",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "5a1cd69385cd7009c6c727190c36c912a9199c4845c3b67bd052b8b9189bc07d",
+        "char_start": 1825,
+        "char_end": 1961,
+        "content_hash": "58dc26dc017a0ff41d88f5ec4104b15a2e8e3e4741bb082833dc388b648d3eed"
+      },
+      "embedding": [
+        -0.1451055906888337,
+        0.33980423135992704,
+        0.42154092484920674,
+        0.33980423135992704,
+        -0.4647052461300623,
+        -0.020204575918698342,
+        -0.4132754165188301,
+        0.4279696535506108
+      ]
+    },
+    {
+      "id": "e0c644c987d6d7e49d3685b55085fd0b85c2923eb4cd81e40022b4096025590c",
+      "page_content": "Severity 2. Fixed in release 1.2. Not reopened. Afternoon grooming visits ignored the 24 hour cancellation window, so an owner could cancel Clover's 16:00 visit 2 hours before the start and still receive the deposit back.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-bugs-v1",
+        "source_name": "PetPal Appointments: Bug Reports v1",
+        "source_version": "v1",
+        "source_date": "2026-11-18",
+        "section_id": "BUG-107",
+        "section_title": "Afternoon cancellation ignored",
+        "heading_path": "Release 1.2 > BUG-107 Afternoon cancellation ignored",
+        "page": "",
+        "record_id": "BUG-107",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "d41c9e0ceb98658d730931b7c54f978fda5dbd22ced57c7a7174a0ddf3290588",
+        "char_start": 1962,
+        "char_end": 2183,
+        "content_hash": "e0c644c987d6d7e49d3685b55085fd0b85c2923eb4cd81e40022b4096025590c"
+      },
+      "embedding": [
+        0.5004621874540021,
+        0.026340115129158004,
+        0.4741220723248441,
+        0.30368603325382165,
+        0.030988370740185893,
+        0.35739920920347723,
+        0.36153099196883537,
+        0.41524416791849095
+      ]
+    },
+    {
+      "id": "9f4ebd558b79c752c3b6e21f108cc7a30abc0d144abfe7e045ac6080bb1c20ed",
+      "page_content": "Severity 1. Fixed in release 1.2. Reopened after the studio charged a second 15 credit deposit for the same grooming visit when the owner edited the pet note.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-bugs-v1",
+        "source_name": "PetPal Appointments: Bug Reports v1",
+        "source_version": "v1",
+        "source_date": "2026-11-18",
+        "section_id": "BUG-108",
+        "section_title": "Repeated grooming deposit",
+        "heading_path": "Release 1.2 > BUG-108 Repeated grooming deposit",
+        "page": "",
+        "record_id": "BUG-108",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "d41c9e0ceb98658d730931b7c54f978fda5dbd22ced57c7a7174a0ddf3290588",
+        "char_start": 2184,
+        "char_end": 2342,
+        "content_hash": "9f4ebd558b79c752c3b6e21f108cc7a30abc0d144abfe7e045ac6080bb1c20ed"
+      },
+      "embedding": [
+        0.6293356920372526,
+        0.03312293115985541,
+        0.5962127608773973,
+        -0.22081954106570273,
+        0.05975116993542537,
+        -0.03377240039828397,
+        0.37149640438112336,
+        -0.23640680278798756
+      ]
+    },
+    {
+      "id": "6cb66f35c5221fa0a161fd3727757474de5d73ecf809b76f013d1bb42d36f080",
+      "page_content": "Severity 3. Still open. The map pin for Maple Whisker Studio sits one street east of the door, so owners arrive at the bakery next door.",
+      "metadata": {
+        "tenant_id": "default",
+        "doc_id": "petpal-bugs-v1",
+        "source_name": "PetPal Appointments: Bug Reports v1",
+        "source_version": "v1",
+        "source_date": "2026-11-18",
+        "section_id": "BUG-112",
+        "section_title": "Map pin offset",
+        "heading_path": "Release 1.2 > BUG-112 Map pin offset",
+        "page": "",
+        "record_id": "BUG-112",
+        "licence_class": "synthetic",
+        "copyright_holder": "",
+        "source_file_hash": "d41c9e0ceb98658d730931b7c54f978fda5dbd22ced57c7a7174a0ddf3290588",
+        "char_start": 2343,
+        "char_end": 2479,
+        "content_hash": "6cb66f35c5221fa0a161fd3727757474de5d73ecf809b76f013d1bb42d36f080"
+      },
+      "embedding": [
+        -0.10715903380067929,
+        0.29949576113523185,
+        -0.09067302860057477,
+        -0.4094024624692618,
+        0.3819257871357544,
+        -0.5138138287365904,
+        -0.5302998339366949,
+        0.17859838966779878
+      ]
+    }
+  ]
+}

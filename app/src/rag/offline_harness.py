@@ -498,6 +498,259 @@ def mode_chunker_limits(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "chunk_count": len(chunks)}
 
 
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            row = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"{path} line {line_no} is not valid JSON: {exc}") from exc
+        if not isinstance(row, dict):
+            raise RuntimeError(f"{path} line {line_no} must be a JSON object")
+        rows.append(row)
+    return rows
+
+
+def _ranked_record_ids(documents: Sequence[Any]) -> list[str]:
+    ranked: list[str] = []
+    for document in documents:
+        record_id = str(document.metadata.get("record_id") or "")
+        ranked.append(record_id)
+    return ranked
+
+
+def _unique_relevant_hits(ranked_ids: Sequence[str], relevant: set[str], k: int) -> set[str]:
+    found: set[str] = set()
+    for record_id in ranked_ids[:k]:
+        if record_id in relevant:
+            found.add(record_id)
+    return found
+
+
+def _recall_at_k(ranked_ids: Sequence[str], relevant: set[str], k: int) -> float:
+    if not relevant:
+        return 0.0
+    return len(_unique_relevant_hits(ranked_ids, relevant, k)) / float(len(relevant))
+
+
+def _hit_at_k(ranked_ids: Sequence[str], relevant: set[str], k: int) -> float:
+    return 1.0 if _unique_relevant_hits(ranked_ids, relevant, k) else 0.0
+
+
+def _mrr_at_k(ranked_ids: Sequence[str], relevant: set[str], k: int) -> float:
+    for rank, record_id in enumerate(ranked_ids[:k], start=1):
+        if record_id in relevant:
+            return 1.0 / float(rank)
+    return 0.0
+
+
+def _mean(values: Sequence[float]) -> float:
+    if not values:
+        return 0.0
+    return sum(values) / float(len(values))
+
+
+def _strategy_metrics(
+    per_question: Sequence[dict[str, Any]],
+) -> dict[str, float]:
+    return {
+        "recall_at_1": _mean([item["recall_at_1"] for item in per_question]),
+        "recall_at_3": _mean([item["recall_at_3"] for item in per_question]),
+        "recall_at_5": _mean([item["recall_at_5"] for item in per_question]),
+        "hit_rate_at_5": _mean([item["hit_rate_at_5"] for item in per_question]),
+        "mrr_at_10": _mean([item["mrr_at_10"] for item in per_question]),
+        "question_count": float(len(per_question)),
+    }
+
+
+def _search_ranked(
+    store: TenantSqliteVecStore,
+    retriever: TenantHybridRetriever,
+    query: str,
+    strategy: str,
+    k: int,
+) -> list[Any]:
+    if strategy == "vector_only":
+        return [document for document, _score in store.similarity_search_with_score(query, k=k)]
+    if strategy == "keyword_only":
+        return [document for document, _score in store.keyword_search_with_score(query, k=k)]
+    if strategy == "hybrid":
+        return retriever.hybrid_search(query, k=k)
+    raise RuntimeError(f"Unknown retrieval strategy {strategy!r}")
+
+
+def mode_retrieval_metrics(payload: dict[str, Any]) -> dict[str, Any]:
+    root = _repo_root()
+    work_root = Path(payload["work_root"])
+    work_root.mkdir(parents=True, exist_ok=True)
+    questions_path = Path(
+        payload.get("questions_path") or (root / "evals" / "rag" / "questions.jsonl")
+    )
+    petpal_fixture = Path(
+        payload.get("petpal_fixture")
+        or (root / "app" / "tests" / "fixtures" / "rag" / "retrieval_eval_vectors.json")
+    )
+    booknook_fixture = Path(
+        payload.get("booknook_fixture")
+        or (
+            root
+            / "app"
+            / "tests"
+            / "fixtures"
+            / "rag"
+            / "retrieval_eval_booknook_vectors.json"
+        )
+    )
+    k = int(payload.get("k", 10))
+    force_python = bool(payload.get("force_python_fallback", True))
+    include_near_miss = bool(payload.get("include_near_miss", False))
+    metric_types = {"factual_single", "multi_doc", "conflicting_versions"}
+    if include_near_miss:
+        metric_types.add("near_miss")
+
+    questions = _load_jsonl(questions_path)
+    embedder = CountingEmbeddings()
+    petpal = TenantSqliteVecStore.from_fixture(
+        petpal_fixture,
+        embedder,
+        db_path=work_root / "retrieval-petpal.sqlite",
+        force_python_fallback=force_python,
+    )
+    booknook = TenantSqliteVecStore.from_fixture(
+        booknook_fixture,
+        CountingEmbeddings(),
+        db_path=work_root / "retrieval-booknook.sqlite",
+        force_python_fallback=force_python,
+    )
+    stores = {"default": petpal, "booknook": booknook}
+    retrievers = {
+        tenant_id: TenantHybridRetriever(vector_store=store, k=k)
+        for tenant_id, store in stores.items()
+    }
+
+    strategies = ("vector_only", "keyword_only", "hybrid")
+    per_strategy: dict[str, list[dict[str, Any]]] = {name: [] for name in strategies}
+    evaluated = 0
+    for row in questions:
+        qtype = str(row.get("type") or "")
+        relevant_ids = [str(item) for item in (row.get("relevant_record_ids") or []) if item]
+        if qtype not in metric_types or not relevant_ids:
+            continue
+        tenant_id = str(row.get("tenant") or "default")
+        store = stores.get(tenant_id)
+        retriever = retrievers.get(tenant_id)
+        if store is None or retriever is None:
+            raise RuntimeError(f"No retrieval fixture for tenant {tenant_id!r}")
+        relevant = set(relevant_ids)
+        query = str(row.get("question") or "")
+        evaluated += 1
+        for strategy in strategies:
+            documents = _search_ranked(store, retriever, query, strategy, k)
+            ranked = _ranked_record_ids(documents)
+            per_strategy[strategy].append(
+                {
+                    "id": row.get("id"),
+                    "type": qtype,
+                    "tenant": tenant_id,
+                    "ranked_record_ids": ranked,
+                    "recall_at_1": _recall_at_k(ranked, relevant, 1),
+                    "recall_at_3": _recall_at_k(ranked, relevant, 3),
+                    "recall_at_5": _recall_at_k(ranked, relevant, 5),
+                    "hit_rate_at_5": _hit_at_k(ranked, relevant, 5),
+                    "mrr_at_10": _mrr_at_k(ranked, relevant, 10),
+                }
+            )
+
+    isolation_k = k
+    booknook_questions = [
+        str(row.get("question") or "")
+        for row in questions
+        if str(row.get("type") or "") == "cross_tenant"
+        or (
+            str(row.get("tenant") or "") == "booknook"
+            and str(row.get("type") or "") == "factual_single"
+        )
+    ]
+    petpal_questions = [
+        str(row.get("question") or "")
+        for row in questions
+        if str(row.get("tenant") or "default") == "default"
+        and str(row.get("type") or "") in metric_types
+        and (row.get("relevant_record_ids") or [])
+    ]
+
+    petpal_foreign: list[dict[str, Any]] = []
+    for query in booknook_questions:
+        documents = retrievers["default"].hybrid_search(query, k=isolation_k)
+        for document in documents:
+            tenant = str(document.metadata.get("tenant_id") or "")
+            record_id = str(document.metadata.get("record_id") or "")
+            text = document.page_content
+            if (
+                tenant != "default"
+                or record_id.startswith("REQ-NOOK")
+                or "BookNook" in text
+                or "reading-room" in text.lower()
+            ):
+                petpal_foreign.append(
+                    {
+                        "query": query,
+                        "tenant_id": tenant,
+                        "record_id": record_id,
+                    }
+                )
+
+    booknook_foreign: list[dict[str, Any]] = []
+    for query in petpal_questions:
+        documents = retrievers["booknook"].hybrid_search(query, k=isolation_k)
+        for document in documents:
+            tenant = str(document.metadata.get("tenant_id") or "")
+            record_id = str(document.metadata.get("record_id") or "")
+            text = document.page_content.lower()
+            if (
+                tenant != "booknook"
+                or record_id.startswith(("REQ-BOOK", "TC-", "BUG-"))
+                or "grooming" in text
+                or "petpal" in text
+            ):
+                booknook_foreign.append(
+                    {
+                        "query": query,
+                        "tenant_id": tenant,
+                        "record_id": record_id,
+                    }
+                )
+
+    petpal_count = petpal.count()
+    booknook_count = booknook.count()
+    petpal.close()
+    booknook.close()
+
+    metrics = {name: _strategy_metrics(rows) for name, rows in per_strategy.items()}
+    return {
+        "k": k,
+        "question_count": evaluated,
+        "metrics": metrics,
+        "per_question": per_strategy,
+        "isolation": {
+            "petpal_foreign_chunks": petpal_foreign,
+            "booknook_foreign_chunks": booknook_foreign,
+            "foreign_chunk_count": len(petpal_foreign) + len(booknook_foreign),
+            "petpal_chunk_count": petpal_count,
+            "booknook_chunk_count": booknook_count,
+            "booknook_queries_on_petpal": len(booknook_questions),
+            "petpal_queries_on_booknook": len(petpal_questions),
+        },
+    }
+
+
 def mode_pdf_limits(payload: dict[str, Any]) -> dict[str, Any]:
     from app.src.rag import pdf_extract
 
@@ -530,6 +783,7 @@ HANDLERS = {
     "loader_walk_skips_symlinks": mode_loader_walk_skips_symlinks,
     "chunker_limits": mode_chunker_limits,
     "pdf_limits": mode_pdf_limits,
+    "retrieval_metrics": mode_retrieval_metrics,
 }
 
 
