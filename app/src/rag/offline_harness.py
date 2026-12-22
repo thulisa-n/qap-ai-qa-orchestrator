@@ -61,6 +61,35 @@ class CountingEmbeddings(Embeddings):
             values[1] = 0.95
         if "deposit" in lowered:
             values[2] = 0.9
+        # Synthetic technique stand-in cues so offline technique tests clear gate 1.
+        if any(
+            token in lowered
+            for token in (
+                "equivalence",
+                "partition",
+                "boundary",
+                "price band",
+                "price bands",
+                "decision table",
+                "state transition",
+                "technique",
+                "notice window",
+                "credit band",
+            )
+        ):
+            values[3] = 0.95
+            values[4] = 0.15
+        if any(
+            token in lowered
+            for token in (
+                "hardware burn-in",
+                "radio protocol",
+                "marketing copy",
+                "world cup",
+            )
+        ):
+            values[5] = 0.95
+            values[3] = -0.2
         norm = math.sqrt(sum(item * item for item in values)) or 1.0
         return [item / norm for item in values]
 

@@ -152,6 +152,81 @@ def answered_result(
     )
 
 
+@dataclass(frozen=True)
+class TechniqueSuggestion:
+    """One cited technique recommendation."""
+
+    technique: str
+    why_relevant: str
+    citations: tuple[Citation, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "technique": self.technique,
+            "whyRelevant": self.why_relevant,
+            "citations": [citation.to_dict() for citation in self.citations],
+        }
+
+
+@dataclass(frozen=True)
+class TechniqueResult:
+    """Suggest-or-refuse result for read-only technique lookup."""
+
+    refused: bool
+    refusal_reason: RefusalReason | None
+    suggestions: tuple[TechniqueSuggestion, ...] = field(default_factory=tuple)
+    provider: ProviderInfo | None = None
+    retrieval: RetrievalInfo | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "refused": self.refused,
+            "refusalReason": self.refusal_reason,
+            "suggestions": [item.to_dict() for item in self.suggestions],
+            "provider": None if self.provider is None else self.provider.to_dict(),
+            "retrieval": None if self.retrieval is None else self.retrieval.to_dict(),
+        }
+
+
+def refused_technique_result(
+    reason: RefusalReason,
+    *,
+    retrieval: RetrievalInfo | None = None,
+    provider: ProviderInfo | None = None,
+) -> TechniqueResult:
+    """Build a technique refusal with an empty suggestion list."""
+    if reason not in REFUSAL_REASONS:
+        raise ValueError(f"Unknown refusal reason: {reason!r}")
+    return TechniqueResult(
+        refused=True,
+        refusal_reason=reason,
+        suggestions=(),
+        retrieval=retrieval,
+        provider=provider,
+    )
+
+
+def answered_technique_result(
+    suggestions: list[TechniqueSuggestion] | tuple[TechniqueSuggestion, ...],
+    *,
+    retrieval: RetrievalInfo | None = None,
+    provider: ProviderInfo | None = None,
+) -> TechniqueResult:
+    """Build a successful technique suggestion payload."""
+    if not suggestions:
+        raise ValueError("An answered technique result requires at least one suggestion.")
+    for item in suggestions:
+        if not item.citations:
+            raise ValueError("Each technique suggestion requires at least one citation.")
+    return TechniqueResult(
+        refused=False,
+        refusal_reason=None,
+        suggestions=tuple(suggestions),
+        retrieval=retrieval,
+        provider=provider,
+    )
+
+
 def query_result_from_dict(payload: dict[str, Any]) -> dict[str, Any]:
     """Normalise a harness-friendly dict (already camelCase) for tests."""
     return dict(payload)

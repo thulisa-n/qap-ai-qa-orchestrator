@@ -84,8 +84,18 @@ FAIL_CASES = [
         frozenset({("rag-import", "app.src.rag.retriever")}),
     ),
     (
+        "core_loop_imports_other_rag.py",
+        "app/src/agents/critic_agent.py",
+        frozenset({("rag-import", "app.src.rag.retriever")}),
+    ),
+    (
         "core_loop_imports_mixed_rag_names.py",
         "app/src/routers/jira.py",
+        frozenset({("rag-import", "app.src.rag")}),
+    ),
+    (
+        "core_loop_imports_mixed_rag_names.py",
+        "app/src/agents/validator_agent.py",
         frozenset({("rag-import", "app.src.rag")}),
     ),
     (
@@ -182,6 +192,7 @@ FAIL_CASES = [
 
 PASS_CASES = [
     ("core_loop_reference_lookup.py", "app/src/routers/jira.py"),
+    ("core_loop_reference_lookup.py", "app/src/agents/critic_agent.py"),
     ("rag_allows_frameworks.py", "app/src/rag/pipeline.py"),
     ("requirements_rag_allows_frameworks.txt", "app/requirements-rag.txt"),
     ("requirements_comments_markers_and_lookalikes.txt", "app/requirements.txt"),
@@ -199,7 +210,7 @@ def _materialise(tmp_path: Path, fixture_name: str, virtual_path: str) -> Path:
 @pytest.mark.parametrize(
     ("fixture_name", "virtual_path", "expected"),
     FAIL_CASES,
-    ids=[case[0].rsplit(".", 1)[0] for case in FAIL_CASES],
+    ids=[f"{case[0].rsplit('.', 1)[0]}@{case[1]}" for case in FAIL_CASES],
 )
 def test_import_boundary_fails_on_planted_fixture(tmp_path, fixture_name, virtual_path, expected):
     root = _materialise(tmp_path, fixture_name, virtual_path)
@@ -214,7 +225,7 @@ def test_import_boundary_fails_on_planted_fixture(tmp_path, fixture_name, virtua
 @pytest.mark.parametrize(
     ("fixture_name", "virtual_path"),
     PASS_CASES,
-    ids=[case[0].rsplit(".", 1)[0] for case in PASS_CASES],
+    ids=[f"{case[0].rsplit('.', 1)[0]}@{case[1]}" for case in PASS_CASES],
 )
 def test_import_boundary_allows_documented_exceptions(tmp_path, fixture_name, virtual_path):
     root = _materialise(tmp_path, fixture_name, virtual_path)

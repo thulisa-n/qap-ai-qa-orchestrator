@@ -64,6 +64,32 @@ SAMPLES: tuple[SampleSpec, ...] = (
     ),
 )
 
+# Synthetic stand-in reference docs for offline technique tests. Original
+# wording only; never real syllabus text. Indexed as licensed_reference so
+# quote limits apply, under the istqb-reference tenant.
+REFERENCE_STANDIN_LICENCE = "licensed_reference"
+REFERENCE_STANDIN_TENANT = "istqb-reference"
+REFERENCE_STANDIN_COPYRIGHT = "Synthetic Stand-in Authors"
+
+REFERENCE_STANDIN_SAMPLES: tuple[SampleSpec, ...] = (
+    SampleSpec(
+        "app/rag_samples/reference-standin/technique-guide.md",
+        REFERENCE_STANDIN_TENANT,
+        "technique-standin-guide-v1",
+        "Synthetic Technique Stand-in Guide",
+        "v1.0",
+        "2026-12-01",
+    ),
+    SampleSpec(
+        "app/rag_samples/reference-standin/technique-catalog.md",
+        REFERENCE_STANDIN_TENANT,
+        "technique-standin-catalog-v1",
+        "Synthetic Technique Catalog Stand-in",
+        "v1.0",
+        "2026-12-01",
+    ),
+)
+
 
 def repo_root() -> Path:
     """Return the repository root that contains ``app/rag_samples``."""
@@ -77,9 +103,29 @@ def load_sample_documents(root: Path | None = None) -> list[Document]:
     refer to the decoded UTF-8 text of those bytes. Symlinks are rejected so a
     planted link cannot pull unexpected content into the index.
     """
+    return _load_specs(SAMPLES, licence_class=LICENCE_CLASS, root=root)
+
+
+def load_reference_standin_documents(root: Path | None = None) -> list[Document]:
+    """Read the synthetic stand-in reference corpus (original wording only)."""
+    return _load_specs(
+        REFERENCE_STANDIN_SAMPLES,
+        licence_class=REFERENCE_STANDIN_LICENCE,
+        copyright_holder=REFERENCE_STANDIN_COPYRIGHT,
+        root=root,
+    )
+
+
+def _load_specs(
+    specs: tuple[SampleSpec, ...],
+    *,
+    licence_class: str,
+    copyright_holder: str = "",
+    root: Path | None = None,
+) -> list[Document]:
     base = (root or repo_root()).resolve()
     documents: list[Document] = []
-    for spec in SAMPLES:
+    for spec in specs:
         path = base / spec.relative_path
         data = read_file_bytes(path, max_bytes=MAX_SAMPLE_FILE_BYTES)
         documents.append(
@@ -91,8 +137,8 @@ def load_sample_documents(root: Path | None = None) -> list[Document]:
                     "source_name": spec.source_name,
                     "source_version": spec.source_version,
                     "source_date": spec.source_date,
-                    "licence_class": LICENCE_CLASS,
-                    "copyright_holder": "",
+                    "licence_class": licence_class,
+                    "copyright_holder": copyright_holder,
                     "source_file_hash": hashlib.sha256(data).hexdigest(),
                 },
             )
