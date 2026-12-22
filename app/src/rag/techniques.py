@@ -250,11 +250,15 @@ def offline_technique_payload(
         if len(suggestions) >= max_suggestions:
             break
         chunk_id = str(document.metadata.get("id") or document.id or "")
-        quote = document.page_content[:120].strip()
+        body = (document.page_content or "").strip()
+        quote = body[:120].strip()
         section_id = str(document.metadata.get("section_id") or "").strip()
         section_title = str(document.metadata.get("section_title") or "").strip()
         record_id = str(document.metadata.get("record_id") or "").strip()
         if not chunk_id or len(quote) < 8:
+            continue
+        # Skip whole-section quotes: licensed_reference grounding refuses them.
+        if quote == body:
             continue
         if not (section_id or section_title or record_id):
             continue

@@ -248,7 +248,7 @@ Set `API_AUTH_TOKEN` and send it as `X-API-Key` on every route except `GET /heal
 
 ## RAG (PetPal demo)
 
-Retrieval-augmented answers over the committed synthetic **PetPal Appointments** docs. Answers cite short quotes; uncovered questions are refused. Full walkthrough (HTTP `/rag`, MCP `qap_search_docs`, local ISTQB setup, optional Langfuse): [docs/rag.md](docs/rag.md).
+Retrieval-augmented answers over the committed synthetic **PetPal Appointments** docs. Answers cite short quotes; uncovered questions are refused. Reference tenants also support read-only **technique suggestions** (`POST /rag/techniques`, MCP `qap_suggest_test_techniques`, `app.src.rag.reference_lookup`) with the same citation and refusal rules; CI evals use the synthetic stand-in under `app/rag_samples/reference-standin/`. Full walkthrough: [docs/rag.md](docs/rag.md).
 
 ```bash
 pip install -r app/requirements.txt -r app/requirements-rag.txt
