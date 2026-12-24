@@ -8,6 +8,7 @@ harness fails if a real network connection is attempted.
 from __future__ import annotations
 
 import json
+import os
 import socket
 import sys
 from pathlib import Path
@@ -18,15 +19,31 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.messages import AIMessage, BaseMessage
 
 from app.src.rag.graph import run_query
-from app.src.rag.grounding import MAX_ANSWER_QUOTE_CHARS, MAX_QUOTE_CHARS
+from app.src.rag.grounding import (
+    MAX_ANSWER_QUOTE_CHARS,
+    MAX_QUOTE_CHARS,
+    Claim,
+    ModelAnswer,
+    _answer_depends_on_full_quote,
+    _is_whole_section,
+    _quote_in_chunk,
+    apply_quote_limits,
+    check_grounding,
+)
 from app.src.rag.offline_harness import CountingEmbeddings, _metadata
 from app.src.rag.provider_policy import (
     GEMINI_CHAT_MODEL,
     LICENSED_REFERENCE,
     OLLAMA_CHAT_MODEL,
     OWNER_PRIVATE,
+    PRIVATE_LICENCE_CLASSES,
     SYNTHETIC,
     ModelRef,
+    ProviderPolicyError,
+    allowed_chat_models,
+    assert_provider_allowed,
+    gemini_allowed,
+    ollama_chat_model,
 )
 from app.src.rag.providers import (
     FallbackChat,
@@ -35,6 +52,7 @@ from app.src.rag.providers import (
     is_fallback_error,
     validate_provider_setting,
 )
+from app.src.rag.result import Citation
 from app.src.rag.tenants import TENANTS
 from app.src.rag.vector_store import TenantSqliteVecStore
 
@@ -841,6 +859,180 @@ def mode_ollama_json_format(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+def mode_quote_whitespace_matching(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Unit checks for whitespace-normalised verbatim quote matching.
+
+    Synthetic studio-booking text only — no licensed syllabus content.
+    """
+    chunk = (
+        "Studio lamp bookings open\n"
+        "at 09:00 and close at\t18:00  on weekdays.\n"
+        "Walk-ins need a 15-minute buffer."
+    )
+    verbatim_across_breaks = "Studio lamp bookings open at 09:00 and close at 18:00 on weekdays."
+    paraphrased = "Studio lamp bookings start at nine and finish at six on weekdays."
+    whitespace_only = "  \n\t  "
+    whole_as_spaces = (
+        "Studio lamp bookings open at 09:00 and close at 18:00 on weekdays. "
+        "Walk-ins need a 15-minute buffer."
+    )
+
+    quote_match = _quote_in_chunk(verbatim_across_breaks, chunk)
+    paraphrase_rejected = not _quote_in_chunk(paraphrased, chunk)
+    empty_rejected = not _quote_in_chunk("", chunk)
+    whitespace_rejected = not _quote_in_chunk(whitespace_only, chunk)
+    whole_section = _is_whole_section(whole_as_spaces, chunk)
+
+    document = Document(
+        page_content=chunk,
+        metadata={
+            "id": "syn-chunk-1",
+            "doc_id": "SYN-DOC-1",
+            "source_name": "Synthetic Studio Guide",
+            "source_version": "1.0",
+            "section_id": "alpha",
+            "section_title": "Lamp hours",
+            "page": 1,
+            "record_id": "SYN-REQ-01",
+            "licence_class": LICENSED_REFERENCE,
+            "copyright_holder": "Synthetic Corp",
+            "vector_score": 0.9,
+        },
+    )
+    grounded = check_grounding(
+        ModelAnswer(
+            answerable=True,
+            answer="Lamp bookings open at 09:00 [C1].",
+            claims=[Claim(chunk_id="syn-chunk-1", quote=verbatim_across_breaks)],
+        ),
+        [document],
+    )
+    ungrounded_paraphrase = check_grounding(
+        ModelAnswer(
+            answerable=True,
+            answer="Paraphrase [C1].",
+            claims=[Claim(chunk_id="syn-chunk-1", quote=paraphrased)],
+        ),
+        [document],
+    )
+    ungrounded_whitespace = check_grounding(
+        ModelAnswer(
+            answerable=True,
+            answer="Blank quote [C1].",
+            claims=[Claim(chunk_id="syn-chunk-1", quote=whitespace_only)],
+        ),
+        [document],
+    )
+    whole_limits = apply_quote_limits(
+        "Copies the whole section [C1].",
+        (
+            Citation(
+                id="C1",
+                doc_id="SYN-DOC-1",
+                source_name="Synthetic Studio Guide",
+                source_version="1.0",
+                section_id="alpha",
+                section_title="Lamp hours",
+                page=1,
+                record_id="SYN-REQ-01",
+                quote=whole_as_spaces,
+                copyright="© Synthetic Corp",
+                licence_class=LICENSED_REFERENCE,
+                score=0.9,
+                chunk_id="syn-chunk-1",
+            ),
+        ),
+        [document],
+    )
+
+    # Over-limit quote whose answer embeds it with different internal newlines.
+    long_body = ("Range checks cover studio credit bands. " * 20).strip()
+    if len(long_body) <= MAX_QUOTE_CHARS:
+        raise RuntimeError("Fixture quote must exceed MAX_QUOTE_CHARS")
+    long_quote_newlines = long_body.replace(". ", ".\n", 2)
+    answer_with_spaces = f"Verbatim: {long_body}"
+    depends = _answer_depends_on_full_quote(answer_with_spaces, long_quote_newlines)
+    depends_short = _answer_depends_on_full_quote(
+        "short answer without the extract",
+        long_quote_newlines,
+    )
+
+    return {
+        "quote_match_across_breaks": quote_match,
+        "paraphrase_rejected": paraphrase_rejected,
+        "empty_rejected": empty_rejected,
+        "whitespace_rejected": whitespace_rejected,
+        "whole_section_after_ws_normalise": whole_section,
+        "grounded_ok": grounded.ok,
+        "paraphrase_refusal": ungrounded_paraphrase.refusal_reason,
+        "whitespace_refusal": ungrounded_whitespace.refusal_reason,
+        "whole_section_refused": (
+            not whole_limits.ok and whole_limits.refusal_reason == "ungrounded_answer"
+        ),
+        "answer_depends_ws_normalised": depends,
+        "answer_depends_absent": not depends_short,
+        "max_quote_chars": MAX_QUOTE_CHARS,
+    }
+
+
+def mode_ollama_chat_model_env(payload: dict[str, Any]) -> dict[str, Any]:
+    """Unit checks for ``QAP_OLLAMA_CHAT_MODEL`` default and override."""
+    previous = os.environ.get("QAP_OLLAMA_CHAT_MODEL")
+    results: dict[str, Any] = {
+        "default_constant": OLLAMA_CHAT_MODEL,
+    }
+
+    def _snapshot(label: str, env_value: str | None) -> dict[str, Any]:
+        if env_value is None:
+            os.environ.pop("QAP_OLLAMA_CHAT_MODEL", None)
+        else:
+            os.environ["QAP_OLLAMA_CHAT_MODEL"] = env_value
+        resolved = ollama_chat_model()
+        synthetic = allowed_chat_models(SYNTHETIC)
+        private: dict[str, Any] = {}
+        for licence in sorted(PRIVATE_LICENCE_CLASSES):
+            refs = allowed_chat_models(licence)
+            gemini_blocked = False
+            try:
+                assert_provider_allowed(licence, "gemini")
+            except ProviderPolicyError:
+                gemini_blocked = True
+            private[licence] = {
+                "providers": [ref.provider for ref in refs],
+                "models": [ref.model for ref in refs],
+                "gemini_allowed": gemini_allowed(licence),
+                "gemini_blocked": gemini_blocked,
+            }
+            chat = build_chat(
+                licence,
+                gemini_factory=lambda model: StubChat("{}", name="gemini"),
+                ollama_factory=lambda model: StubChat("{}", name="ollama"),
+            )
+            private[licence]["build_providers"] = [
+                ref.provider for ref, _ in chat.models
+            ]
+            private[licence]["build_models"] = [ref.model for ref, _ in chat.models]
+        return {
+            "label": label,
+            "resolved": resolved,
+            "synthetic_providers": [ref.provider for ref in synthetic],
+            "synthetic_models": [ref.model for ref in synthetic],
+            "private": private,
+        }
+
+    try:
+        results["unset"] = _snapshot("unset", None)
+        results["blank"] = _snapshot("blank", "   ")
+        results["override"] = _snapshot("override", "qwen2.5:7b")
+    finally:
+        if previous is None:
+            os.environ.pop("QAP_OLLAMA_CHAT_MODEL", None)
+        else:
+            os.environ["QAP_OLLAMA_CHAT_MODEL"] = previous
+
+    return results
+
+
 HANDLERS = {
     "refuse_out_of_scope": mode_refuse_out_of_scope,
     "refuse_near_miss": mode_refuse_near_miss,
@@ -850,6 +1042,8 @@ HANDLERS = {
     "happy_path": mode_happy_path,
     "labelled_refusals": mode_labelled_refusals,
     "ollama_json_format": mode_ollama_json_format,
+    "quote_whitespace_matching": mode_quote_whitespace_matching,
+    "ollama_chat_model_env": mode_ollama_chat_model_env,
 }
 
 

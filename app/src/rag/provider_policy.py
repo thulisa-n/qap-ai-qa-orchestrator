@@ -7,6 +7,7 @@ Private licence classes never invoke Gemini.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,6 +28,15 @@ GEMINI_CHAT_MODEL = "gemini-3.5-flash-lite"
 OLLAMA_CHAT_MODEL = "llama3.2"
 GEMINI_EMBED_MODEL = "models/text-embedding-004"
 OLLAMA_EMBED_MODEL = "nomic-embed-text"
+
+
+def ollama_chat_model() -> str:
+    """Return the local Ollama chat model id.
+
+    ``QAP_OLLAMA_CHAT_MODEL`` overrides the default when set to a non-blank
+    value so callers can select another local model without editing code.
+    """
+    return os.getenv("QAP_OLLAMA_CHAT_MODEL", "").strip() or OLLAMA_CHAT_MODEL
 
 
 @dataclass(frozen=True)
@@ -70,12 +80,13 @@ def gemini_allowed(licence_class: str) -> bool:
 def allowed_chat_models(licence_class: str) -> tuple[ModelRef, ...]:
     """Return chat models in fallback order for ``licence_class``."""
     licence = normalise_licence_class(licence_class)
+    ollama_model = ollama_chat_model()
     if licence == SYNTHETIC:
         return (
             ModelRef("gemini", GEMINI_CHAT_MODEL, "chat"),
-            ModelRef("ollama", OLLAMA_CHAT_MODEL, "chat"),
+            ModelRef("ollama", ollama_model, "chat"),
         )
-    return (ModelRef("ollama", OLLAMA_CHAT_MODEL, "chat"),)
+    return (ModelRef("ollama", ollama_model, "chat"),)
 
 
 def allowed_embedders(licence_class: str) -> tuple[ModelRef, ...]:

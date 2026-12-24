@@ -257,16 +257,21 @@ def _document_id(document: Document) -> str:
     return str(document.metadata.get("id") or document.id or "")
 
 
+def _normalise_ws(text: str) -> str:
+    """Collapse newlines, tabs, and repeated spaces to single spaces."""
+    return " ".join(text.split())
+
+
 def _quote_in_chunk(quote: str, chunk: str) -> bool:
-    if not quote:
+    if not quote or not quote.strip():
         return False
-    return quote in chunk
+    return _normalise_ws(quote) in _normalise_ws(chunk)
 
 
 def _is_whole_section(quote: str, chunk: str) -> bool:
     """True when the quote is the entire chunk / section body."""
-    left = quote.strip()
-    right = chunk.strip()
+    left = _normalise_ws(quote)
+    right = _normalise_ws(chunk)
     if not left or not right:
         return False
     return left == right
@@ -289,11 +294,11 @@ def _trim_quote(quote: str, limit: int) -> tuple[str, bool]:
 
 def _answer_depends_on_full_quote(answer: str, quote: str) -> bool:
     """Refuse trimming when the answer body embeds the full original quote."""
-    if not quote or len(quote) <= MAX_QUOTE_CHARS:
+    if not quote or not quote.strip() or len(quote) <= MAX_QUOTE_CHARS:
         # Still check: if answer contains the long quote, trimming citations alone
         # would leave the over-limit extract in the answer body.
-        pass
-    return quote in answer and len(quote) > MAX_QUOTE_CHARS
+        return False
+    return _normalise_ws(quote) in _normalise_ws(answer)
 
 
 def _citation_from_document(document: Document, quote: str, index: int) -> Citation:
