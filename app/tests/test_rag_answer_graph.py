@@ -222,3 +222,49 @@ def test_default_ollama_chat_uses_native_json_format(tmp_path: Path):
     assert result["live_format"] == "json"
     assert result["live_class"] == "ChatOllama"
     assert result["model"]
+
+
+def test_quote_matching_normalises_whitespace():
+    result = _run({"mode": "quote_whitespace_matching"})
+    assert result["quote_match_across_breaks"] is True
+    assert result["paraphrase_rejected"] is True
+    assert result["empty_rejected"] is True
+    assert result["whitespace_rejected"] is True
+    assert result["whole_section_after_ws_normalise"] is True
+    assert result["grounded_ok"] is True
+    assert result["paraphrase_refusal"] == "ungrounded_answer"
+    assert result["whitespace_refusal"] == "ungrounded_answer"
+    assert result["whole_section_refused"] is True
+    assert result["answer_depends_ws_normalised"] is True
+    assert result["answer_depends_absent"] is True
+    assert result["max_quote_chars"] == 300
+
+
+def test_ollama_chat_model_env_override_and_defaults():
+    result = _run({"mode": "ollama_chat_model_env"})
+    assert result["default_constant"] == "llama3.2"
+
+    for key in ("unset", "blank"):
+        snap = result[key]
+        assert snap["resolved"] == "llama3.2"
+        assert snap["synthetic_providers"] == ["gemini", "ollama"]
+        assert snap["synthetic_models"] == ["gemini-3.5-flash-lite", "llama3.2"]
+        for licence, detail in snap["private"].items():
+            assert detail["providers"] == ["ollama"], licence
+            assert detail["models"] == ["llama3.2"], licence
+            assert detail["gemini_allowed"] is False, licence
+            assert detail["gemini_blocked"] is True, licence
+            assert detail["build_providers"] == ["ollama"], licence
+            assert detail["build_models"] == ["llama3.2"], licence
+
+    override = result["override"]
+    assert override["resolved"] == "qwen2.5:7b"
+    assert override["synthetic_providers"] == ["gemini", "ollama"]
+    assert override["synthetic_models"] == ["gemini-3.5-flash-lite", "qwen2.5:7b"]
+    for licence, detail in override["private"].items():
+        assert detail["providers"] == ["ollama"], licence
+        assert detail["models"] == ["qwen2.5:7b"], licence
+        assert detail["gemini_allowed"] is False, licence
+        assert detail["gemini_blocked"] is True, licence
+        assert detail["build_providers"] == ["ollama"], licence
+        assert detail["build_models"] == ["qwen2.5:7b"], licence

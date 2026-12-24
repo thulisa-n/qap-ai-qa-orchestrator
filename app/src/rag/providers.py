@@ -29,6 +29,7 @@ from app.src.rag.provider_policy import (
     gemini_allowed,
     is_private_licence,
     normalise_licence_class,
+    ollama_chat_model,
 )
 
 logger = logging.getLogger(__name__)
@@ -229,7 +230,7 @@ def build_chat(
     gemini_factory: ChatFactory | None = None,
     ollama_factory: ChatFactory | None = None,
     gemini_model: str = GEMINI_CHAT_MODEL,
-    ollama_model: str = OLLAMA_CHAT_MODEL,
+    ollama_model: str | None = None,
 ) -> FallbackChat:
     """Build the ordered chat chain for ``licence_class``.
 
@@ -238,6 +239,7 @@ def build_chat(
     licence = normalise_licence_class(licence_class)
     make_gemini = gemini_factory or _default_gemini_factory
     make_ollama = ollama_factory or _default_ollama_factory
+    resolved_ollama = ollama_model if ollama_model is not None else ollama_chat_model()
     chain: list[tuple[ModelRef, SupportsChatInvoke]] = []
 
     for ref in allowed_chat_models(licence):
@@ -250,7 +252,13 @@ def build_chat(
             model_name = gemini_model if ref.model == GEMINI_CHAT_MODEL else ref.model
             chain.append((ModelRef("gemini", model_name, "chat"), make_gemini(model_name)))
         elif ref.provider == "ollama":
-            model_name = ollama_model if ref.model == OLLAMA_CHAT_MODEL else ref.model
+            # Policy lists the configured Ollama chat slot (default or env).
+            # Honour an explicit build_chat override when provided.
+            configured = ollama_chat_model()
+            if ref.model in {OLLAMA_CHAT_MODEL, configured}:
+                model_name = resolved_ollama
+            else:
+                model_name = ref.model
             chain.append((ModelRef("ollama", model_name, "chat"), make_ollama(model_name)))
         else:
             raise ProviderConfigError(
