@@ -49,6 +49,66 @@ def test_reingest_makes_zero_new_embedding_calls(tmp_path: Path):
     assert result["first_ids"] == result["second_ids"]
 
 
+def test_add_texts_batches_embeddings_over_embed_batch_size(tmp_path: Path):
+    # Mirrors EMBED_BATCH_SIZE in vector_store; keep in sync if the constant moves.
+    embed_batch_size = 32
+    text_count = embed_batch_size + 5
+    result = _run(
+        {
+            "mode": "embed_batching",
+            "db_path": str(tmp_path / "batch.sqlite"),
+            "embed_batch_size": embed_batch_size,
+            "text_count": text_count,
+        }
+    )
+    assert result["text_count"] == text_count
+    assert result["ids_len"] == text_count
+    assert result["stored_count"] == text_count
+    assert result["documents_embedded"] == text_count
+    assert result["document_calls"] >= 2
+    assert result["max_batch_size"] <= embed_batch_size
+    assert all(size <= embed_batch_size for size in result["document_batch_sizes"])
+    assert sum(result["document_batch_sizes"]) == text_count
+    # Returned ids stay 1:1 with input order (distinct synthetic texts).
+    assert len(result["ids"]) == len(set(result["ids"]))
+
+
+def test_add_texts_dedupes_identical_content_hash_in_one_call(tmp_path: Path):
+    result = _run(
+        {
+            "mode": "in_call_content_hash_dedupe",
+            "db_path": str(tmp_path / "dedupe-texts.sqlite"),
+            "use_documents": False,
+        }
+    )
+    assert result["error"] is None
+    assert result["ids_len"] == result["input_len"] == 3
+    assert result["stored_count"] == 2
+    assert result["documents_embedded"] == 2
+    assert result["document_calls"] == 1
+    assert result["ids_align"] is True
+    assert result["unique_id_count"] == 2
+    assert result["ids"][0] == result["ids"][2]
+    assert result["ids"][0] != result["ids"][1]
+
+
+def test_add_documents_dedupes_identical_content_hash_in_one_call(tmp_path: Path):
+    result = _run(
+        {
+            "mode": "in_call_content_hash_dedupe",
+            "db_path": str(tmp_path / "dedupe-docs.sqlite"),
+            "use_documents": True,
+        }
+    )
+    assert result["error"] is None
+    assert result["ids_len"] == result["input_len"] == 3
+    assert result["stored_count"] == 2
+    assert result["documents_embedded"] == 2
+    assert result["ids_align"] is True
+    assert result["unique_id_count"] == 2
+    assert result["ids"][0] == result["ids"][2]
+
+
 def test_hybrid_search_python_fallback_from_fixture(tmp_path: Path):
     fixture = FIXTURES / "petpal_vectors.json"
     assert fixture.is_file()

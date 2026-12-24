@@ -28,7 +28,7 @@ from app.src.rag.provider_policy import (
 )
 from app.src.rag.retriever import TenantHybridRetriever
 from app.src.rag.tenants import TENANTS
-from app.src.rag.vector_store import TenantSqliteVecStore
+from app.src.rag.vector_store import EMBED_BATCH_SIZE, TenantSqliteVecStore
 
 
 class CountingEmbeddings(Embeddings):
@@ -39,10 +39,12 @@ class CountingEmbeddings(Embeddings):
         self.document_calls = 0
         self.query_calls = 0
         self.documents_embedded = 0
+        self.document_batch_sizes: list[int] = []
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         self.document_calls += 1
         self.documents_embedded += len(texts)
+        self.document_batch_sizes.append(len(texts))
         return [self._embed(text) for text in texts]
 
     def embed_query(self, text: str) -> list[float]:
@@ -260,6 +262,105 @@ def mode_content_hash_cache(payload: dict[str, Any]) -> dict[str, Any]:
         "first_documents_embedded": first_docs,
         "second_documents_embedded": second_docs,
         "reused_chunks": reused,
+    }
+
+
+def mode_embed_batching(payload: dict[str, Any]) -> dict[str, Any]:
+    """Add more than EMBED_BATCH_SIZE distinct texts; report batch call sizes."""
+    db_path = Path(payload["db_path"])
+    batch_size = int(payload.get("embed_batch_size", EMBED_BATCH_SIZE))
+    count = int(payload.get("text_count", batch_size + 5))
+    embedder = CountingEmbeddings()
+    store = TenantSqliteVecStore(
+        db_path,
+        embedder,
+        tenant_id="default",
+        licence_class="synthetic",
+        force_python_fallback=True,
+    )
+    texts = [f"synthetic batch chunk {index:04d} unique content" for index in range(count)]
+    metadatas = [
+        _metadata(
+            tenant_id="default",
+            doc_id="batch-fixture",
+            source_name="Batch fixture",
+            text=text,
+            record_id=f"BATCH-{index:04d}",
+            char_start=index * 40,
+            char_end=index * 40 + len(text),
+        )
+        for index, text in enumerate(texts)
+    ]
+    ids = store.add_texts(texts, metadatas, embed_batch_size=batch_size)
+    stored = store.count()
+    store.close()
+    return {
+        "embed_batch_size": batch_size,
+        "text_count": count,
+        "ids": ids,
+        "ids_len": len(ids),
+        "stored_count": stored,
+        "document_calls": embedder.document_calls,
+        "documents_embedded": embedder.documents_embedded,
+        "document_batch_sizes": embedder.document_batch_sizes,
+        "max_batch_size": max(embedder.document_batch_sizes) if embedder.document_batch_sizes else 0,
+    }
+
+
+def mode_in_call_content_hash_dedupe(payload: dict[str, Any]) -> dict[str, Any]:
+    """Duplicate texts in one add_texts/add_documents call must not IntegrityError."""
+    db_path = Path(payload["db_path"])
+    use_documents = bool(payload.get("use_documents", False))
+    embedder = CountingEmbeddings()
+    store = TenantSqliteVecStore(
+        db_path,
+        embedder,
+        tenant_id="default",
+        licence_class="synthetic",
+        force_python_fallback=True,
+    )
+    shared = "identical synthetic chunk body for in-call dedupe"
+    unique = "distinct synthetic chunk body for in-call dedupe"
+    texts = [shared, unique, shared]
+    metadatas = [
+        _metadata(
+            tenant_id="default",
+            doc_id="dedupe-fixture",
+            source_name="Dedupe fixture",
+            text=text,
+            record_id=f"DEDUP-{index}",
+            char_start=index * 80,
+            char_end=index * 80 + len(text),
+        )
+        for index, text in enumerate(texts)
+    ]
+    error: str | None = None
+    ids: list[str] = []
+    try:
+        if use_documents:
+            documents = [
+                Document(page_content=text, metadata=meta)
+                for text, meta in zip(texts, metadatas, strict=True)
+            ]
+            ids = store.add_documents(documents)
+        else:
+            ids = store.add_texts(texts, metadatas)
+    except Exception as exc:  # noqa: BLE001 - reported to pytest
+        error = f"{type(exc).__name__}: {exc}"
+    stored = store.count()
+    store.close()
+    return {
+        "use_documents": use_documents,
+        "error": error,
+        "ids": ids,
+        "ids_len": len(ids),
+        "input_len": len(texts),
+        "stored_count": stored,
+        "document_calls": embedder.document_calls,
+        "documents_embedded": embedder.documents_embedded,
+        "document_batch_sizes": embedder.document_batch_sizes,
+        "ids_align": ids[0] == ids[2] if len(ids) == 3 else False,
+        "unique_id_count": len(set(ids)),
     }
 
 
@@ -803,6 +904,8 @@ def mode_pdf_limits(payload: dict[str, Any]) -> dict[str, Any]:
 
 HANDLERS = {
     "content_hash_cache": mode_content_hash_cache,
+    "embed_batching": mode_embed_batching,
+    "in_call_content_hash_dedupe": mode_in_call_content_hash_dedupe,
     "hybrid_search": mode_hybrid_search,
     "tenant_isolation": mode_tenant_isolation,
     "provider_policy": mode_provider_policy,
