@@ -257,15 +257,13 @@ def _split_prose(text: str, base: int) -> list[tuple[int, int]]:
     for part in parts:
         if not part.strip():
             continue
-        window = max(0, previous_end - CHUNK_OVERLAP - len(part))
-        found = text.find(part, window)
-        if found < 0 or text[found : found + len(part)] != part:
-            found = text.find(part, search_from)
-        if found < 0 or text[found : found + len(part)] != part:
+        located = _locate_prose_part(text, part, search_from, previous_end)
+        if located is None:
             raise ChunkMapError("recursive splitter piece is not an exact source slice")
-        spans.append((base + found, base + found + len(part)))
-        search_from = found + 1
-        previous_end = found + len(part)
+        start, end = located
+        spans.append((base + start, base + end))
+        search_from = start + 1
+        previous_end = end
 
     covered = [False] * len(text)
     for start, end in spans:
@@ -275,6 +273,78 @@ def _split_prose(text: str, base: int) -> list[tuple[int, int]]:
         if not flag and not text[offset].isspace():
             raise ChunkMapError("prose was dropped while splitting")
     return spans
+
+
+def _locate_prose_part(
+    text: str,
+    part: str,
+    search_from: int,
+    previous_end: int,
+) -> tuple[int, int] | None:
+    """Map a recursive-splitter piece onto an exact ``[start, end)`` of ``text``.
+
+    ``RecursiveCharacterTextSplitter`` with ``keep_separator=False`` drops empty
+    splits and rejoins with a single separator, so pieces may collapse repeated
+    blank lines or multiple spaces. Prefer an exact ``str.find``; otherwise align
+    allowing longer whitespace runs in ``text`` than in ``part``.
+    """
+    window = max(0, previous_end - CHUNK_OVERLAP - len(part))
+    for start_at in (window, search_from):
+        found = text.find(part, start_at)
+        if found >= 0 and text[found : found + len(part)] == part:
+            return found, found + len(part)
+    return _align_collapsed_separators(text, part, search_from)
+
+
+def _align_collapsed_separators(
+    text: str,
+    part: str,
+    search_from: int,
+) -> tuple[int, int] | None:
+    """Locate ``part`` in ``text`` when the splitter collapsed repeated whitespace."""
+    if not part or search_from > len(text):
+        return None
+    token_start = 0
+    while token_start < len(part) and part[token_start].isspace():
+        token_start += 1
+    token_end = token_start
+    while token_end < len(part) and not part[token_end].isspace():
+        token_end += 1
+    token = part[token_start:token_end]
+    if not token:
+        return None
+    position = search_from
+    while position <= len(text) - len(token):
+        found = text.find(token, position)
+        if found < 0:
+            return None
+        candidate = found - token_start
+        if candidate >= search_from:
+            end = _match_with_flexible_whitespace(text, candidate, part)
+            if end is not None:
+                return candidate, end
+        position = found + 1
+    return None
+
+
+def _match_with_flexible_whitespace(text: str, start: int, part: str) -> int | None:
+    """Return end index if ``part`` matches ``text[start:]`` with expandable whitespace runs."""
+    index = start
+    cursor = 0
+    while cursor < len(part):
+        if part[cursor].isspace():
+            if index >= len(text) or not text[index].isspace():
+                return None
+            while cursor < len(part) and part[cursor].isspace():
+                cursor += 1
+            while index < len(text) and text[index].isspace():
+                index += 1
+            continue
+        if index >= len(text) or text[index] != part[cursor]:
+            return None
+        index += 1
+        cursor += 1
+    return index
 
 
 def _header_blocks(source: str) -> list[_Block]:

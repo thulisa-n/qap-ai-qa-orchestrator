@@ -294,3 +294,18 @@ def test_post_techniques_404_unknown_tenant_shape(rag_client: TestClient):
         json={"targetType": "booking form with price bands"},
     )
     assert missing_route.status_code == 404
+
+
+def test_technique_prompt_rejects_empty_quotes(tmp_path: Path):
+    result = _run_techniques(
+        {
+            "mode": "prompt_instructions",
+            "work_root": str(tmp_path / "tech-prompt"),
+            "maxSuggestions": 3,
+        }
+    )
+    assert result["network_attempts"] == []
+    prompt = result["prompt"]
+    assert 'empty "quote"' in prompt
+    assert "non-empty verbatim quote" in prompt
+    assert "Return at most 3 suggestions" in prompt
