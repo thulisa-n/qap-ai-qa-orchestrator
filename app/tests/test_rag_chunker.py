@@ -391,6 +391,80 @@ def test_long_prose_overlaps_inside_the_character_budget():
     assert max(overlaps) <= 400
 
 
+def _assert_non_whitespace_covered(source: str, chunks: list[dict]) -> None:
+    covered = [False] * len(source)
+    for chunk in chunks:
+        start = chunk["metadata"]["char_start"]
+        end = chunk["metadata"]["char_end"]
+        for offset in range(start, end):
+            covered[offset] = True
+    for offset, flag in enumerate(covered):
+        if not flag and not source[offset].isspace():
+            raise AssertionError(f"non-whitespace at offset {offset} was not covered")
+
+
+def _long_synthetic_paragraphs(count: int = 25) -> list[str]:
+    return [
+        f"Paragraph {index:02d}. "
+        + ("Synthetic local prose for exact-slice mapping checks. " * 6)
+        for index in range(count)
+    ]
+
+
+def test_prose_with_repeated_blank_lines_maps_exact_slices():
+    paragraphs = _long_synthetic_paragraphs()
+    for joiner, label in (
+        ("\n\n\n", "triple"),
+        ("\n\n\n\n", "quad"),
+        ("\n \n", "nl-space-nl"),
+    ):
+        text = f"# Doc\n\n## Section\n\n{joiner.join(paragraphs)}\n"
+        result = _chunk_text(text, doc_id=f"blank-{label}")
+        chunks = result["chunks"]
+        assert chunks, label
+        _assert_offsets(text, chunks)
+        _assert_non_whitespace_covered(text, chunks)
+        assert all(len(chunk["text"]) <= 1400 for chunk in chunks)
+        assert any(
+            f"Paragraph {index:02d}." in chunk["text"]
+            for chunk in chunks
+            for index in (0, 12, 24)
+        )
+
+
+def test_prose_with_multiple_spaces_maps_exact_slices():
+    tokens = [f"token{index:03d}" + ("y" * 30) for index in range(100)]
+    text = f"# Doc\n\n## Section\n\n{'  '.join(tokens)}\n"
+    result = _chunk_text(text, doc_id="multi-space")
+    chunks = result["chunks"]
+    assert chunks
+    _assert_offsets(text, chunks)
+    _assert_non_whitespace_covered(text, chunks)
+    assert all(len(chunk["text"]) <= 1400 for chunk in chunks)
+    covered = set()
+    for chunk in chunks:
+        covered.update(re.findall(r"token\d{3}", chunk["text"]))
+    assert covered == {f"token{index:03d}" for index in range(100)}
+
+
+def test_long_multi_paragraph_prose_preserves_size_and_coverage():
+    paragraphs = _long_synthetic_paragraphs(40)
+    body = "\n\n".join(paragraphs)
+    text = f"# Notes\n\n## Body\n\n{body}\n"
+    result = _chunk_text(text, doc_id="multi-para")
+    chunks = result["chunks"]
+    assert result["chunk_size"] == 1400
+    assert result["chunk_overlap"] == 210
+    assert len(chunks) >= 2
+    _assert_offsets(text, chunks)
+    _assert_non_whitespace_covered(text, chunks)
+    assert all(len(chunk["text"]) <= 1400 for chunk in chunks)
+    covered = set()
+    for chunk in chunks:
+        covered.update(re.findall(r"Paragraph \d{2}\.", chunk["text"]))
+    assert covered == {f"Paragraph {index:02d}." for index in range(40)}
+
+
 def test_long_table_fence_and_records_stay_whole():
     rows = "\n".join(
         [

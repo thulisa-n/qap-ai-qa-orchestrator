@@ -399,6 +399,20 @@ def mode_quote_limits(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+def mode_prompt_instructions(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return technique prompt text for offline assertion (no network)."""
+    with NetworkGuard() as guard:
+        from app.src.rag.techniques import technique_prompt_instructions
+
+        max_suggestions = int(payload.get("maxSuggestions", 3))
+        prompt = technique_prompt_instructions(max_suggestions=max_suggestions)
+        return {
+            "prompt": prompt,
+            "maxSuggestions": max_suggestions,
+            "network_attempts": guard.attempts,
+        }
+
+
 def main() -> None:
     payload = json.load(sys.stdin)
     mode = payload.get("mode")
@@ -411,6 +425,7 @@ def main() -> None:
         "labelled_eval": mode_labelled_eval,
         "retrieval_metrics": mode_retrieval_metrics,
         "quote_limits": mode_quote_limits,
+        "prompt_instructions": mode_prompt_instructions,
     }
     if mode not in handlers:
         raise SystemExit(f"Unknown mode: {mode}")

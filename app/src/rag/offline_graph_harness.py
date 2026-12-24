@@ -804,6 +804,43 @@ def mode_happy_path(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+def mode_ollama_json_format(payload: dict[str, Any]) -> dict[str, Any]:
+    """Inspect default ChatOllama construction for native JSON mode (no network)."""
+    with NetworkGuard() as guard:
+        from app.src.rag.providers import _default_ollama_factory
+
+        captured: dict[str, Any] = {}
+
+        class RecordingChatOllama:
+            def __init__(self, **kwargs: Any) -> None:
+                captured.update(kwargs)
+                self.format = kwargs.get("format")
+                self.model = kwargs.get("model")
+
+            def invoke(self, *args: Any, **kwargs: Any) -> Any:
+                raise AssertionError("ChatOllama.invoke must not run in this harness mode")
+
+        import langchain_ollama
+
+        original = langchain_ollama.ChatOllama
+        langchain_ollama.ChatOllama = RecordingChatOllama  # type: ignore[misc, assignment]
+        try:
+            chat = _default_ollama_factory(OLLAMA_CHAT_MODEL)
+        finally:
+            langchain_ollama.ChatOllama = original  # type: ignore[misc]
+
+        live = _default_ollama_factory(OLLAMA_CHAT_MODEL)
+        return {
+            "captured_kwargs": captured,
+            "captured_format": captured.get("format"),
+            "recording_format": getattr(chat, "format", None),
+            "live_format": getattr(live, "format", None),
+            "live_class": type(live).__name__,
+            "model": OLLAMA_CHAT_MODEL,
+            "network_attempts": list(guard.attempts),
+        }
+
+
 HANDLERS = {
     "refuse_out_of_scope": mode_refuse_out_of_scope,
     "refuse_near_miss": mode_refuse_near_miss,
@@ -812,6 +849,7 @@ HANDLERS = {
     "provider_fallback": mode_provider_fallback,
     "happy_path": mode_happy_path,
     "labelled_refusals": mode_labelled_refusals,
+    "ollama_json_format": mode_ollama_json_format,
 }
 
 

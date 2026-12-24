@@ -48,7 +48,9 @@ def technique_prompt_instructions(*, max_suggestions: int) -> str:
         "Each suggestion object has technique (string), whyRelevant (string), "
         "and claims (array of objects with chunk_id and quote). "
         f"Return at most {max_suggestions} suggestions. "
-        "Each quote must be a short verbatim extract from its chunk. "
+        "Each quote must be a short non-empty verbatim extract from its chunk. "
+        'Do not emit claims with an empty "quote" value; include only claims '
+        "backed by a non-empty verbatim quote from the provided chunks. "
         "If the sources do not cover the target, set answerable to false and "
         'suggestions to []. Never invent chunk ids, quotes, or techniques '
         "that the sources do not support. Never search code, tickets, or "

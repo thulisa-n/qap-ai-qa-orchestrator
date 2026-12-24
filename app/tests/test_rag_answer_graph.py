@@ -206,3 +206,19 @@ def test_happy_path_cited_answer(tmp_path: Path):
     assert body["provider"]["name"] == "gemini"
     assert body["provider"]["fallbackUsed"] is False
     assert body["retrieval"]["embedder"] == "fixture:counting"
+
+
+def test_default_ollama_chat_uses_native_json_format(tmp_path: Path):
+    result = _run(
+        {
+            "mode": "ollama_json_format",
+            "work_root": str(tmp_path),
+        }
+    )
+    assert result["network_attempts"] == []
+    assert result["captured_format"] == "json"
+    assert result["captured_kwargs"].get("format") == "json"
+    assert result["recording_format"] == "json"
+    assert result["live_format"] == "json"
+    assert result["live_class"] == "ChatOllama"
+    assert result["model"]

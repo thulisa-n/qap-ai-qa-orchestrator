@@ -219,7 +219,8 @@ def _default_gemini_factory(model: str) -> SupportsChatInvoke:
 def _default_ollama_factory(model: str) -> SupportsChatInvoke:
     from langchain_ollama import ChatOllama
 
-    return ChatOllama(model=model)
+    # Native Ollama JSON mode constrains local models to syntactically valid JSON.
+    return ChatOllama(model=model, format="json")
 
 
 def build_chat(
