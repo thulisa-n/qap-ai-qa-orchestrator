@@ -40,6 +40,9 @@ METADATA_FIELDS = (
     "content_hash",
 )
 
+# Bound embed_documents HTTP payloads for local Ollama (avoids tokenize EOF on large PDFs).
+EMBED_BATCH_SIZE = 32
+
 _CREATE_CHUNKS = """
 CREATE TABLE IF NOT EXISTS chunks (
     rowid INTEGER PRIMARY KEY,
@@ -310,9 +313,16 @@ class TenantSqliteVecStore(VectorStore):
         *,
         ids: list[str] | None = None,
         embeddings: list[list[float]] | None = None,
+        embed_batch_size: int | None = None,
         **kwargs: Any,
     ) -> list[str]:
-        """Embed and store texts, reusing rows whose ``content_hash`` already exists."""
+        """Embed and store texts, reusing rows whose ``content_hash`` already exists.
+
+        Identical ``content_hash`` values within the same call are embedded and
+        inserted once; every input position still receives a matching id in the
+        returned list. Fresh embeddings are requested in batches of at most
+        ``embed_batch_size`` (default ``EMBED_BATCH_SIZE``).
+        """
         text_list = list(texts)
         meta_list = list(metadatas) if metadatas is not None else [{} for _ in text_list]
         if len(meta_list) != len(text_list):
@@ -322,10 +332,15 @@ class TenantSqliteVecStore(VectorStore):
             raise ValueError("ids length must match texts length.")
         if embeddings is not None and len(embeddings) != len(text_list):
             raise ValueError("embeddings length must match texts length.")
+        batch_size = EMBED_BATCH_SIZE if embed_batch_size is None else int(embed_batch_size)
+        if batch_size < 1:
+            raise ValueError("embed_batch_size must be >= 1.")
 
         pending_index: list[int] = []
         pending_texts: list[str] = []
         result_ids: list[str | None] = [None] * len(text_list)
+        # content_hash -> chunk id for rows already seen in this call (or DB).
+        seen_in_call: dict[str, str] = {}
 
         for index, (text, meta, given_id) in enumerate(
             zip(text_list, meta_list, id_list, strict=True)
@@ -339,19 +354,30 @@ class TenantSqliteVecStore(VectorStore):
             ).fetchone()
             if existing is not None:
                 self.reused_chunks += 1
-                result_ids[index] = existing["id"]
+                reused_id = existing["id"]
+                result_ids[index] = reused_id
+                seen_in_call[content_hash] = reused_id
+                continue
+            prior = seen_in_call.get(content_hash)
+            if prior is not None:
+                self.reused_chunks += 1
+                result_ids[index] = prior
                 continue
             pending_index.append(index)
             pending_texts.append(text)
             result_ids[index] = chunk_id
+            seen_in_call[content_hash] = chunk_id
 
         vectors: list[list[float] | None] = [None] * len(text_list)
         if embeddings is not None:
             for index in pending_index:
                 vectors[index] = embeddings[index]
         elif pending_texts:
-            computed = self.embedding.embed_documents(pending_texts)
-            self.embedding_calls += 1
+            computed: list[list[float]] = []
+            for start in range(0, len(pending_texts), batch_size):
+                batch = pending_texts[start : start + batch_size]
+                computed.extend(self.embedding.embed_documents(batch))
+                self.embedding_calls += 1
             if hasattr(self.embedding, "call_count"):
                 # FallbackEmbeddings already increments; counting Embeddings track too.
                 pass
@@ -385,6 +411,7 @@ class TenantSqliteVecStore(VectorStore):
             metadatas,
             ids=ids,
             embeddings=kwargs.get("embeddings"),
+            embed_batch_size=kwargs.get("embed_batch_size"),
         )
 
     def _prepare_metadata(self, metadata: dict[str, Any], text: str) -> dict[str, Any]:
